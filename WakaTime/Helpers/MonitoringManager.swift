@@ -403,6 +403,9 @@ class MonitoringManager {
 
     static func project(for app: NSRunningApplication, _ element: AXUIElement) -> String? {
         guard let monitoredApp = app.monitoredApp else {
+            if let bundleId = app.bundleIdentifier, WakaTime.genericTerminalBundleIds.contains(bundleId) {
+                return TerminalTitleParser.project(from: element.rawTitle)
+            }
             guard let url = currentBrowserUrl(for: app, element) else { return nil }
             return project(from: url)
         }
