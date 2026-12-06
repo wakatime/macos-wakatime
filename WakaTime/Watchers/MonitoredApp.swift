@@ -30,6 +30,7 @@ enum MonitoredApp: String, CaseIterable {
     case safari = "com.apple.Safari"
     case safaripreview = "com.apple.SafariTechnologyPreview"
     case slack = "com.tinyspeck.slackmacgap"
+    case t3code = "com.t3tools.t3code"
     case tableplus = "com.tinyapp.TablePlus"
     case terminal = "com.apple.Terminal"
     case warp = "dev.warp.Warp-Stable"

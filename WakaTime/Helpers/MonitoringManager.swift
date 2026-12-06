@@ -288,6 +288,8 @@ class MonitoringManager {
                 fatalError("\(monitoredApp.rawValue) should never use window title as entity")
             case .zoom:
                 return extractPrefix(element.rawTitle, separator: " - ")
+            case .t3code:
+                return extractPrefix(element.rawTitle)
             case .zed:
                 return zedTitle(for: app, element).entity
         }
@@ -368,6 +370,8 @@ class MonitoringManager {
                 fatalError("\(monitoredApp.rawValue) should never use window title")
             case .zoom:
                 return .meeting
+            case .t3code:
+                return .coding
             case .zed:
                 return .coding
         }
@@ -407,6 +411,8 @@ class MonitoringManager {
         switch monitoredApp {
             case .slack:
                 return extractSuffix(element.rawTitle, separator: " - ", offset: 1)
+            case .t3code:
+                return T3CodeTitleParser.project(from: element.rawTitle)
             case .zed:
                 return zedTitle(for: app, element).project
             default:
