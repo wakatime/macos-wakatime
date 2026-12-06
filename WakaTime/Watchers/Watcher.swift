@@ -3,7 +3,7 @@ import Foundation
 import AppKit
 
 class Watcher: NSObject {
-    private let callbackQueue = DispatchQueue(label: "com.WakaTime.Watcher.callbackQueue", qos: .utility)
+    let callbackQueue = DispatchQueue(label: "com.WakaTime.Watcher.callbackQueue", qos: .utility)
     private let monitorQueue = DispatchQueue(label: "com.WakaTime.Watcher.monitorQueue", qos: .utility)
 
     var appVersions: [String: String] = [:]
@@ -12,7 +12,8 @@ class Watcher: NSObject {
     var statusBarDelegate: StatusBarDelegate?
     var lastCheckedA11y = Date()
     var isBuilding = false
-    var activeApp: NSRunningApplication?
+    let sessions = ForegroundSessions()
+    var activeApp: NSRunningApplication? { sessions.current?.app }
 
     private var observer: AXObserver?
     private var observingElement: AXUIElement?
@@ -21,10 +22,13 @@ class Watcher: NSObject {
     private var selectedText: String?
     private var lastValidHeartbeatForApp = [String: HeartbeatData]()
 
-    override init() {
+    // Tests pass observingWorkspace: false to drive sessions themselves.
+    init(observingWorkspace: Bool = true) {
         super.init()
 
         eventSourceObserver = EventSourceObserver(pollIntervalInSeconds: 1)
+
+        guard observingWorkspace else { return }
 
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
@@ -55,10 +59,10 @@ class Watcher: NSObject {
             eventSourceObserver?.stop()
             // swiftlint:enable line_length
             if let oldApp = activeApp { unwatch(app: oldApp) }
-            activeApp = app
+            let session = sessions.begin(app)
             self.statusBarDelegate?.fetchToday()
             if let bundleId = app.bundleIdentifier, MonitoringManager.isAppMonitored(for: bundleId) {
-                watch(app: app)
+                watch(session: session)
             }
         }
 
@@ -81,7 +85,8 @@ class Watcher: NSObject {
         return appVersions[id]
     }
 
-    private func watch(app: NSRunningApplication) {
+    private func watch(session: ForegroundSession) {
+        let app = session.app
         setAppVersion(app)
 
         do {
@@ -120,7 +125,7 @@ class Watcher: NSObject {
                 eventSourceObserver?.start { [weak self] in
                     self?.callbackQueue.async {
                         guard
-                            let app = self?.activeApp, !MonitoringManager.isAppXcode(app),
+                            self?.sessions.isCurrent(session) == true, !MonitoringManager.isAppXcode(app),
                             let bundleId = app.bundleIdentifier
                         else { return }
 
@@ -177,6 +182,11 @@ class Watcher: NSObject {
             self.observingElement = nil
             self.observer = nil
         }
+
+        // The file monitor's events belong to the session that created it. Forget the document too, so that
+        // coming back to Xcode starts a monitor for the new session instead of keeping a stale one.
+        fileMonitor = nil
+        documentPath = nil
     }
 
     func observeActivityText(activeWindow: AXUIElement) {
@@ -221,25 +231,35 @@ class Watcher: NSObject {
 
                 handleNotificationEvent(path: newPath, isWrite: false)
                 fileMonitor = nil
+                let session = sessions.current
                 fileMonitor = FileMonitor(filePath: newPath, queue: monitorQueue)
                 fileMonitor?.fileChangedEventHandler = { [weak self] in
-                    self?.handleNotificationEvent(path: newPath, isWrite: true)
+                    self?.handleNotificationEvent(path: newPath, isWrite: true, session: session)
                 }
             }
         }
     }
 
-    public func handleNotificationEvent(path: URL, isWrite: Bool) {
+    // session is the one the event was observed in; nil means the current one. The event is dropped if that
+    // session has ended by the time it is sent.
+    public func handleNotificationEvent(path: URL, isWrite: Bool, session: ForegroundSession? = nil) {
+        guard let session = session ?? sessions.current else { return }
+
+        let category = isBuilding ? Category.building : Category.coding
+
         callbackQueue.async {
-            guard let app = self.activeApp else { return }
+            guard self.sessions.isCurrent(session) else {
+                Logging.default.log("Dropped \(isWrite ? "write" : "activity") on \(path.path) from a previous app")
+                return
+            }
 
             self.heartbeatEventHandler?.handleHeartbeatEvent(
-                app: app,
+                app: session.app,
                 entity: path.path,
                 entityType: .file,
                 project: nil,
                 language: nil,
-                category: self.isBuilding ? Category.building : Category.coding,
+                category: category,
                 isWrite: isWrite
             )
         }
