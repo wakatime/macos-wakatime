@@ -225,7 +225,7 @@ class MonitoringManager {
                 fatalError("\(monitoredApp.rawValue) should never use window title as entity")
             case .beeper:
                 return extractPrefix(element.rawTitle)
-            case .brave:
+            case .brave, .helium:
                 fatalError("\(monitoredApp.rawValue) should never use window title as entity")
             case .canva:
                 fatalError("\(monitoredApp.rawValue) should never use window title as entity")
@@ -318,7 +318,7 @@ class MonitoringManager {
                 return .browsing
             case .beeper:
                 return .communicating
-            case .brave:
+            case .brave, .helium:
                 return .browsing
             case .canva:
                 return .designing
@@ -512,7 +512,7 @@ class MonitoringManager {
             case .arcbrowser:
                 let addressField = element.findAddressField()
                 address = addressField?.value
-            case .brave:
+            case .brave, .helium:
                 let addressField = element.findAddressField()
                 address = addressField?.value
             case .chrome, .chromebeta, .chromecanary:
