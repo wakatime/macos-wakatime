@@ -17,7 +17,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
     @Atomic var lastTodayText = ""
     @Atomic var lastBrowserWarningTime = 0
 
-    let updater = AppUpdater(owner: "wakatime", repo: "macos-wakatime")
+    let updater = AppUpdater(owner: "buluma", repo: "macos-wakatime")
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Configure logging to a log file if activated by the user
