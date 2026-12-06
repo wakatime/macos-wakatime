@@ -1,5 +1,4 @@
 import AppKit
-import Firebase
 import Foundation
 
 class WakaTime: HeartbeatEventHandler {
@@ -28,7 +27,7 @@ class WakaTime: HeartbeatEventHandler {
             delegate.a11yStatusChanged(false)
         }
 
-        configureFirebase()
+        crashOnUncaughtExceptions()
         checkForApiKey()
         watcher.heartbeatEventHandler = self
         watcher.statusBarDelegate = delegate
@@ -41,12 +40,12 @@ class WakaTime: HeartbeatEventHandler {
         }
     }
 
-    private func configureFirebase() {
-        // Needed for uncaught exception reporting
+    private func crashOnUncaughtExceptions() {
+        // Crash on an uncaught exception instead of carrying on in a broken state. This used to be set
+        // up for Firebase Crashlytics, which was removed so no crash data leaves the machine (WAKA-14).
         UserDefaults.standard.register(
           defaults: ["NSApplicationCrashOnExceptions": true]
         )
-        FirebaseApp.configure()
     }
 
     private func checkForApiKey() {
