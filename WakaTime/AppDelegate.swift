@@ -275,9 +275,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
 
         lastTodayTime = time
 
-        let cli = NSString.path(
-            withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"]
-        )
+        let cli = Dependencies.cliPath
         let process = Process()
         process.launchPath = cli
         let args = [
