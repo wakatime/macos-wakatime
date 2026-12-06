@@ -8,6 +8,11 @@
 # Safe to run again: it does nothing when the identity already exists. macOS asks for your password
 # once to trust the certificate for code signing, and the first build may ask to let codesign use the
 # key ("Always Allow").
+#
+# Risk, accepted for this setup: codesign may use the key without asking, so any program running as
+# you can sign itself as macos-wakatime.WakaTime with this certificate and inherit WakaTime's
+# Accessibility permission. Remove the identity with:
+#   security delete-identity -t -c "WakaTime Local Signing" ~/Library/Keychains/login.keychain-db
 set -euo pipefail
 
 NAME="${1:-WakaTime Local Signing}"
