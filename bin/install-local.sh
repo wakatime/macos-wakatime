@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build, test and install a local, ad-hoc signed WakaTime.app from this checkout.
+# Build, test and install a local WakaTime.app from this checkout, signed with a local identity.
 #
 # Usage: bin/install-local.sh [--install] [--skip-tests] [--version X] [--dry-run]
 #   (no flags)    generate, test, lint and build; print where the app is. Changes nothing outside build/.
@@ -8,8 +8,10 @@
 #   --version X   version to stamp; default <latest release tag>-local.<N>, N one above the installed build.
 #   --dry-run     print the commands instead of running them.
 #
-# Each install has a new ad-hoc signature, so macOS drops its Accessibility permission: remove
-# WakaTime in System Settings > Privacy & Security > Accessibility, add the new app and turn it on.
+# Signing: with the "WakaTime Local Signing" identity from bin/create-signing-identity.sh (or the one in
+# SIGN_IDENTITY), macOS keeps the Accessibility permission across builds. Without it the build is ad-hoc
+# signed, and every install needs Accessibility re-granted: remove WakaTime in System Settings >
+# Privacy & Security > Accessibility, add the new app and turn it on.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,7 +30,7 @@ while [ $# -gt 0 ]; do
         --skip-tests) skip_tests=true ;;
         --dry-run) dry_run=true ;;
         --version) version="${2:?--version needs a value}"; shift ;;
-        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -66,24 +68,37 @@ fi
 
 echo "== WakaTime $version from $(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD || echo ' (uncommitted changes)')"
 
-# Xcode 27 builds for macOS 12 at the lowest (project.yml says 10.15); ad-hoc signing needs no Apple team.
+SIGN_IDENTITY="${SIGN_IDENTITY:-WakaTime Local Signing}"
+if grep -qF "\"$SIGN_IDENTITY\"" < <(security find-identity -v -p codesigning); then
+    identity="$SIGN_IDENTITY"
+    echo "== signing with \"$identity\""
+else
+    identity="-"
+    echo "== ad-hoc signing (no \"$SIGN_IDENTITY\" identity; run bin/create-signing-identity.sh to keep Accessibility across builds)"
+fi
+
+# Xcode 27 builds for macOS 12 at the lowest (project.yml says 10.15); neither signing needs an Apple team.
 build_settings=(
-    CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual
+    DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual
     MACOSX_DEPLOYMENT_TARGET=12.0
     MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$version"
 )
+# Tests run ad-hoc: a real identity turns on the hardened runtime, whose library validation stops the
+# test bundle loading into the app. Only the Release build is signed with the identity.
+test_signing=(CODE_SIGN_IDENTITY=-)
+release_signing=(CODE_SIGN_IDENTITY="$identity")
 xcode=(xcodebuild -project "$REPO/WakaTime.xcodeproj" -scheme WakaTime -destination 'platform=macOS' -derivedDataPath "$DERIVED")
 
 cd "$REPO"
 run xcodegen --quiet
 if ! $skip_tests; then
     echo "== tests"
-    run "${xcode[@]}" test "${build_settings[@]}" -quiet
+    run "${xcode[@]}" test "${build_settings[@]}" "${test_signing[@]}" -quiet
 fi
 echo "== swiftlint"
 run ./Scripts/Lint/swiftlint lint --quiet --strict WakaTime WakaTimeTests "WakaTime Helper"
 echo "== release build"
-run "${xcode[@]}" -configuration Release build "${build_settings[@]}" -quiet
+run "${xcode[@]}" -configuration Release build "${build_settings[@]}" "${release_signing[@]}" -quiet
 
 if ! $dry_run; then
     built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$BUILT_APP/Contents/Info.plist")"
@@ -97,6 +112,9 @@ if ! $install; then
 fi
 
 echo "== install"
+signer() { codesign -dv --verbose=2 "$1" 2>&1 | sed -n 's/^Authority=//p' | head -1; }
+previous_signer=""
+[ -d "$APP_DEST" ] && previous_signer="$(signer "$APP_DEST")"
 run mkdir -p "$BACKUP_DIR"
 if [ -d "$APP_DEST" ]; then
     old="$(installed_version)"
@@ -112,4 +130,8 @@ fi
 run ditto "$BUILT_APP" "$APP_DEST"
 run open "$APP_DEST"
 echo "== installed WakaTime $version"
-echo "Re-grant Accessibility: System Settings > Privacy & Security > Accessibility, remove WakaTime, add $APP_DEST, turn it on."
+if [ "$identity" = "-" ] || [ "$previous_signer" != "$identity" ]; then
+    echo "Re-grant Accessibility: System Settings > Privacy & Security > Accessibility, remove WakaTime, add $APP_DEST, turn it on."
+else
+    echo "Signed by the same identity as the previous build, so Accessibility should still be granted."
+fi
