@@ -39,7 +39,7 @@ The trade-off: codesign can use the identity's key without asking, so any progra
 
 ### wakatime-cli version
 
-The app installs wakatime-cli into `~/.wakatime/` from a pinned upstream release (`pinnedCLIVersion` in `WakaTime/Helpers/Dependencies.swift`) and checks the download's SHA-256 before using it. It replaces any other installed version with the pinned one, leaves a source build (`--version` prints `<local-build>`) alone, and no longer follows upstream's latest release. To upgrade, set `pinnedCLIVersion` and `pinnedCLISHA256` from the new release's `checksums_sha256.txt`.
+The app installs wakatime-cli into `~/.wakatime/` from a pinned release of our fork [buluma/wakatime-cli](https://github.com/buluma/wakatime-cli) (`pinnedCLIRepository` and `pinnedCLIVersion` in `WakaTime/Helpers/Dependencies.swift`) and checks the download's SHA-256 before using it. It replaces any other installed version with the pinned one, leaves a source build (`--version` prints `<local-build>`) alone, and does not follow upstream's latest release. Fork releases are built and published by hand (`make build-darwin-{arm64,amd64} VERSION=v<version>`, zipped with `zip -j`, plus `checksums_sha256.txt`). To upgrade, set `pinnedCLIVersion` and `pinnedCLISHA256` from the new release's `checksums_sha256.txt`.
 
 ## Uninstall
 
