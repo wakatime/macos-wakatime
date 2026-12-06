@@ -127,7 +127,10 @@ if [ -d "$APP_DEST" ]; then
     echo "   previous build moved to $backup"
 fi
 run ditto "$BUILT_APP" "$APP_DEST"
-run open "$APP_DEST"
+# Start it with a clean environment, as Finder or the Dock would. `open` passes the caller's
+# environment to the app, and tools that clean up processes carrying their markers (T3 Code kills
+# anything with its thread variables) then kill WakaTime minutes after the install.
+run env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" PATH=/usr/bin:/bin:/usr/sbin:/sbin open "$APP_DEST"
 echo "== installed WakaTime $version"
 if [ "$identity" = "-" ] || [ "$previous_signer" != "$identity" ]; then
     echo "Re-grant Accessibility: System Settings > Privacy & Security > Accessibility, remove WakaTime, add $APP_DEST, turn it on."

@@ -7,12 +7,14 @@ class Dependencies {
     public static var twelveHours = 43200
 
     // wakatime-cli is pinned instead of following upstream's latest release, so a new upstream version
-    // can't change what gets sent where until we've looked at it (WAKA-17). To move to another version,
-    // change both constants to that release's values (checksums_sha256.txt on the GitHub release).
-    static let pinnedCLIVersion = "2.28.4"
+    // can't change what gets sent where until we've looked at it (WAKA-17). It comes from our fork, which
+    // carries fixes upstream doesn't have yet (WAKA-22). To move to another version, change the version
+    // and checksums to that release's values (checksums_sha256.txt on the GitHub release).
+    static let pinnedCLIRepository = "buluma/wakatime-cli"
+    static let pinnedCLIVersion = "2.28.4-waka.1"
     static let pinnedCLISHA256 = [
-        "arm64": "e70db3d824d73939bf4b79146dd3679ff429527b925a10f3d82a7291dec03c6d",
-        "amd64": "e8fed4233155e55a33d06f2bb365abe6f5bf6789b3753dea522ef3dea8bd6884",
+        "arm64": "9cea276a974f280be2efd17b0b4c9f287ff988dcceb4447b8ac139293418dfa1",
+        "amd64": "e1183f17ec67420ac9f56f640fa6863f9efb32936ef50d8225067c65d000a5a1",
     ]
 
     public static func installDependencies() {
@@ -24,7 +26,7 @@ class Dependencies {
     }
 
     static func cliDownloadUrl(architecture: String) -> URL? {
-        let release = "https://github.com/wakatime/wakatime-cli/releases/download/v\(pinnedCLIVersion)"
+        let release = "https://github.com/\(pinnedCLIRepository)/releases/download/v\(pinnedCLIVersion)"
         return URL(string: "\(release)/wakatime-cli-darwin-\(architecture).zip")
     }
 

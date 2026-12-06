@@ -9,7 +9,7 @@ final class PinnedCLITests: XCTestCase {
 
         XCTAssertEqual(
             url.absoluteString,
-            "https://github.com/wakatime/wakatime-cli/releases/download/v\(Dependencies.pinnedCLIVersion)/wakatime-cli-darwin-arm64.zip"
+            "https://github.com/buluma/wakatime-cli/releases/download/v\(Dependencies.pinnedCLIVersion)/wakatime-cli-darwin-arm64.zip"
         )
     }
 
