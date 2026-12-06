@@ -1,6 +1,6 @@
 import AppKit
 
-class SettingsWindowController: NSWindowController, NSTextFieldDelegate {
+class SettingsWindowController: NSWindowController, NSTextFieldDelegate, NSWindowDelegate {
     public let settingsView = SettingsView()
 
     convenience init() {
@@ -16,6 +16,12 @@ class SettingsWindowController: NSWindowController, NSTextFieldDelegate {
         window.title = "Settings"
         window.contentView = settingsView
         self.window = window
+        window.delegate = self
         settingsView.adjustWindowSize(animate: false)
+    }
+
+    // Closing the window does not end editing by itself; ending it here saves a key that is still being typed.
+    func windowWillClose(_ notification: Notification) {
+        window?.makeFirstResponder(nil)
     }
 }

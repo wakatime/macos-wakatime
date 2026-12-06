@@ -286,8 +286,13 @@ class SettingsView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     // MARK: NSTextFieldDelegate
 
-    func controlTextDidChange(_ obj: Notification) {
-        ConfigFile.setSetting(section: "settings", key: "api_key", val: apiKeyTextField.stringValue)
+    // Save the key once editing ends (Return, Tab, focus moving away or the window closing) rather than on
+    // every keystroke, which rewrote the shared config file with each partial key (WAKA-37).
+    func controlTextDidEndEditing(_ obj: Notification) {
+        let apiKey = apiKeyTextField.stringValue
+        guard apiKey != ConfigFile.getSetting(section: "settings", key: "api_key") ?? "" else { return }
+
+        ConfigFile.setSetting(section: "settings", key: "api_key", val: apiKey)
     }
 
     // MARK: NSTextViewDelegate

@@ -26,74 +26,122 @@ struct ConfigFile {
             Logging.default.log("Failed reading \(file): " + error.localizedDescription)
             return nil
         }
-        let lines = contents.split(separator: "\n")
+        return value(in: contents, section: section, key: key)
+    }
 
+    static func setSetting(section: String, key: String, val: String, internalConfig: Bool = false) {
+        setSetting(section: section, key: key, val: val, file: internalConfig ? filePathInternal : filePath)
+    }
+
+    // Rewrites only the one setting and leaves every other line, comment and blank line of the file as it was.
+    // A file that exists but cannot be read is left alone rather than replaced, and the write is atomic, so a
+    // failure keeps the previous file (WAKA-37).
+    @discardableResult
+    static func setSetting(section: String, key: String, val: String, file: String) -> Bool {
+        let contents: String
+        do {
+            contents = try String(contentsOfFile: file, encoding: .utf8)
+        } catch CocoaError.fileReadNoSuchFile {
+            contents = ""
+        } catch {
+            Logging.default.log("Not saving \(key): failed reading \(file): " + error.localizedDescription)
+            return false
+        }
+
+        do {
+            let updated = updating(contents, section: section, key: key, value: val)
+            try updated.write(to: URL(fileURLWithPath: file), atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            Logging.default.log("Failed writing \(file): " + error.localizedDescription)
+            return false
+        }
+    }
+
+    // MARK: Parsing
+
+    // The reader and writer share these, so both see the same section, key and value on each line.
+
+    private enum Line {
+        case section(String)
+        case setting(key: String, value: String)
+        // Blank lines, comments and indented continuation lines of a multi-line value.
+        case other
+    }
+
+    private static func parse(_ line: String) -> Line {
+        if let first = line.first, first == " " || first == "\t" { return .other }
+
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
+            return .section(trimmed.dropFirst().dropLast().trimmingCharacters(in: .whitespaces))
+        }
+        if trimmed.hasPrefix("#") || trimmed.hasPrefix(";") { return .other }
+
+        // Split on the first "=" only: values such as URLs may contain more.
+        guard let separator = trimmed.firstIndex(of: "=") else { return .other }
+
+        return .setting(
+            key: trimmed[..<separator].trimmingCharacters(in: .whitespaces),
+            value: trimmed[trimmed.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+        )
+    }
+
+    static func value(in contents: String, section: String, key: String) -> String? {
         var currentSection = ""
-        for line in lines {
-            if line.hasPrefix("[") && line.hasSuffix("]") {
-                currentSection = String(line.dropFirst().dropLast())
-            } else if currentSection == section {
-                let parts = line.split(separator: "=", maxSplits: 2)
-                if parts.count == 2 && parts[0].trimmingCharacters(in: .whitespacesAndNewlines) == key {
-                    return String(parts[1].trimmingCharacters(in: .whitespacesAndNewlines))
-                }
+        for line in contents.components(separatedBy: "\n") {
+            switch parse(line) {
+                case .section(let name):
+                    currentSection = name
+                case .setting(let lineKey, let value) where currentSection == section && lineKey == key:
+                    return value
+                default:
+                    break
             }
         }
         return nil
     }
 
-    static func setSetting(section: String, key: String, val: String, internalConfig: Bool = false) {
-        let file = internalConfig ? filePathInternal : filePath
-        let contents: String
-        do {
-            contents = try String(contentsOfFile: file)
-        } catch {
-            contents = "[" + section + "]\n" + key + " = " + val
-            do {
-                try contents.write(to: URL(fileURLWithPath: file), atomically: true, encoding: .utf8)
-            } catch {
-                assertionFailure("Failed writing to URL: \(file), Error: " + error.localizedDescription)
-            }
-        }
-
-        let lines = contents.split(separator: "\n")
-        var output: [String] = []
+    static func updating(_ contents: String, section: String, key: String, value: String) -> String {
+        let setting = key + " = " + value
+        // components keeps blank lines, and a trailing "" for the final newline.
+        var lines = contents.isEmpty ? [] : contents.components(separatedBy: "\n")
         var currentSection = ""
         var found = false
-        for line in lines {
-            if line.hasPrefix("[") && line.hasSuffix("]") {
-                if currentSection == section && !found {
-                    output.append(key + " = " + val)
-                    found = true
-                }
-                output.append(String(line))
-                currentSection = String(line.dropFirst().dropLast())
+        var insertAt: Int?
+        var index = 0
+
+        while index < lines.count {
+            let parsed = parse(lines[index])
+            if case .section(let name) = parsed {
+                currentSection = name
+                if name == section { insertAt = index + 1 }
             } else if currentSection == section {
-                let parts = line.split(separator: "=", maxSplits: 2)
-                if parts.count == 2 && parts[0].trimmingCharacters(in: .whitespacesAndNewlines) == key {
-                    if !found {
-                        output.append(key + " = " + val)
-                        found = true
+                if case .setting(let lineKey, _) = parsed, lineKey == key {
+                    if found {
+                        lines.remove(at: index)
+                        continue
                     }
-                } else {
-                    output.append(String(line))
+                    lines[index] = setting
+                    found = true
+                } else if !lines[index].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    insertAt = index + 1
                 }
-            } else {
-                output.append(String(line))
             }
+            index += 1
         }
 
-        if !found {
-            if currentSection != section {
-                output.append("[" + section + "]")
-            }
-            output.append(key + " = " + val)
+        if found { return lines.joined(separator: "\n") }
+
+        if let insertAt {
+            lines.insert(setting, at: insertAt)
+            return lines.joined(separator: "\n")
         }
 
-        do {
-            try output.joined(separator: "\n").write(to: URL(fileURLWithPath: file), atomically: true, encoding: .utf8)
-        } catch {
-            assertionFailure("Failed writing to URL: \(file), Error: " + error.localizedDescription)
-        }
+        // No such section: append it, separated from any existing content by a blank line.
+        if lines.last == "" { lines.removeLast() }
+        if !lines.isEmpty { lines.append("") }
+        lines += ["[" + section + "]", setting, ""]
+        return lines.joined(separator: "\n")
     }
 }
