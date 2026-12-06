@@ -5,7 +5,7 @@
 #   (no flags)    generate, test, lint and build; print where the app is. Changes nothing outside build/.
 #   --install     also back up /Applications/WakaTime.app, install the new build and relaunch it.
 #   --skip-tests  skip the unit tests (lint and build still run).
-#   --version X   version to stamp; default VERSION, plus +<commit> unless HEAD is tagged v<VERSION>.
+#   --version X   version to stamp; default VERSION, plus +<commit> unless HEAD is tagged waka-v<VERSION>.
 #   --dry-run     print the commands instead of running them.
 #
 # Signing: with the "WakaTime Local Signing" identity from bin/create-signing-identity.sh (or the one in
@@ -53,12 +53,13 @@ installed_version() {
     /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DEST/Contents/Info.plist" 2>/dev/null || true
 }
 
-# Default version: the fork's own semver from VERSION. A build of the commit tagged v<VERSION> is that
-# version; any other build adds the commit (and .dirty for uncommitted changes) as build metadata.
+# Default version: the fork's own semver from VERSION. A build of the commit tagged waka-v<VERSION> is
+# that version; any other build adds the commit (and .dirty for uncommitted changes) as build metadata.
+# Fork tags carry the waka- prefix because upstream's v1.0.0 to v5.x tags already use the plain names.
 if [ -z "$version" ]; then
     version="$(tr -d '[:space:]' < "$REPO/VERSION")"
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must be MAJOR.MINOR.PATCH"
-    if [ "$(git -C "$REPO" tag --points-at HEAD --list "v$version")" != "v$version" ]; then
+    if [ "$(git -C "$REPO" tag --points-at HEAD --list "waka-v$version")" != "waka-v$version" ]; then
         version="$version+$(git -C "$REPO" rev-parse --short HEAD)"
     fi
     git -C "$REPO" diff --quiet HEAD || version="$version.dirty"
