@@ -5,7 +5,7 @@
 #   (no flags)    generate, test, lint and build; print where the app is. Changes nothing outside build/.
 #   --install     also back up /Applications/WakaTime.app, install the new build and relaunch it.
 #   --skip-tests  skip the unit tests (lint and build still run).
-#   --version X   version to stamp; default <latest release tag>-local.<N>, N one above the installed build.
+#   --version X   version to stamp; default VERSION, plus +<commit> unless HEAD is tagged v<VERSION>.
 #   --dry-run     print the commands instead of running them.
 #
 # Signing: with the "WakaTime Local Signing" identity from bin/create-signing-identity.sh (or the one in
@@ -53,16 +53,15 @@ installed_version() {
     /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DEST/Contents/Info.plist" 2>/dev/null || true
 }
 
-# Default version: <latest release tag>-local.<N>, N one above the installed local build of the same release.
+# Default version: the fork's own semver from VERSION. A build of the commit tagged v<VERSION> is that
+# version; any other build adds the commit (and .dirty for uncommitted changes) as build metadata.
 if [ -z "$version" ]; then
-    base="$(git -C "$REPO" tag --list 'v*' --sort=-v:refname | grep -v -- '-' | head -1 | sed 's/^v//')"
-    [ -n "$base" ] || die "no release tag found; pass --version"
-    current="$(installed_version)"
-    n=1
-    if [[ "$current" =~ ^${base//./\\.}-local(\.([0-9]+))?$ ]]; then
-        n=$(( ${BASH_REMATCH[2]:-1} + 1 ))
+    version="$(tr -d '[:space:]' < "$REPO/VERSION")"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must be MAJOR.MINOR.PATCH"
+    if [ "$(git -C "$REPO" tag --points-at HEAD --list "v$version")" != "v$version" ]; then
+        version="$version+$(git -C "$REPO" rev-parse --short HEAD)"
     fi
-    version="$base-local.$n"
+    git -C "$REPO" diff --quiet HEAD || version="$version.dirty"
 fi
 [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || die "version may only contain letters, digits and . + -"
 
@@ -77,10 +76,9 @@ else
     echo "== ad-hoc signing (no \"$SIGN_IDENTITY\" identity; run bin/create-signing-identity.sh to keep Accessibility across builds)"
 fi
 
-# Xcode 27 builds for macOS 12 at the lowest (project.yml says 10.15); neither signing needs an Apple team.
+# Neither signing needs an Apple team.
 build_settings=(
     DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual
-    MACOSX_DEPLOYMENT_TARGET=12.0
     MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$version"
 )
 # Tests run ad-hoc: a real identity turns on the hardened runtime, whose library validation stops the

@@ -13,7 +13,7 @@ targets:
   WakaTime:
     type: application
     platform: macOS
-    deploymentTarget: 10.15
+    deploymentTarget: 12.0
     sources: [WakaTime]
     settings:
       CURRENT_PROJECT_VERSION: local-build
@@ -41,7 +41,7 @@ targets:
   WakaTime Helper:
     type: application
     platform: macOS
-    deploymentTarget: 10.15
+    deploymentTarget: 12.0
     sources: [WakaTime Helper]
     settings:
       CURRENT_PROJECT_VERSION: local-build
@@ -59,7 +59,7 @@ targets:
   WakaTimeTests:
     type: bundle.unit-test
     platform: macOS
-    deploymentTarget: 10.15
+    deploymentTarget: 12.0
     sources: [WakaTimeTests]
     settings:
       GENERATE_INFOPLIST_FILE: YES

@@ -76,7 +76,9 @@ class WakaTime: HeartbeatEventHandler {
         if let project = project {
             return ["--project", project]
         }
-        let lastProject = ["--alternate-project", "<<LAST_PROJECT>>"]
+        // The last branch only belongs with the last project; next to any other project it names a branch
+        // of a different repo.
+        let lastProject = ["--alternate-project", "<<LAST_PROJECT>>", "--alternate-branch", "<<LAST_BRANCH>>"]
         // Generic apps also default to the coding category, so require a known editor or terminal.
         switch app {
             case .iterm2, .terminal, .warp, .xcode, .zed:
@@ -132,8 +134,6 @@ class WakaTime: HeartbeatEventHandler {
             category.rawValue.replacingOccurrences(of: "_", with: " "),
             "--plugin",
             "\(appName)/\(appVersion) macos-wakatime/" + Bundle.main.version,
-            "--alternate-branch",
-            "<<LAST_BRANCH>>",
         ]
         args += Self.projectArguments(project: project, app: app.monitoredApp, bundleId: app.bundleIdentifier)
         if let language = language {

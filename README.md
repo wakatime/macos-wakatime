@@ -31,7 +31,7 @@ bin/install-local.sh            # xcodegen, tests, swiftlint, Release build into
 bin/install-local.sh --install  # also install to /Applications and relaunch
 ```
 
-It stamps a version like `5.28.5-local.5` (one above the installed local build; `--version` overrides it), and on install moves the previous app to `~/.wakatime/backup/`. `--skip-tests` and `--dry-run` are available.
+It stamps the fork's own version from `VERSION`: `1.0.0` for the commit tagged `v1.0.0`, `1.0.0+<commit>` for any other commit (`.dirty` with uncommitted changes; `--version` overrides it). To release, bump `VERSION` and tag that commit `v<VERSION>`, and on install moves the previous app to `~/.wakatime/backup/`. `--skip-tests` and `--dry-run` are available.
 
 macOS ties the Accessibility permission to how the app is signed. Builds signed with the "WakaTime Local Signing" identity keep it from one install to the next; `bin/create-signing-identity.sh` creates it in the login keychain and asks for your password once to trust it for code signing (`SIGN_IDENTITY` picks another identity). Without it the build is ad-hoc signed, and after every install you have to open System Settings > Privacy & Security > Accessibility, remove WakaTime, add `/Applications/WakaTime.app` again and turn it on. The first install signed with the identity needs that once too.
 
