@@ -56,7 +56,7 @@ class MonitoringManager {
             guard let titleEntity = title.entity else { return nil }
 
             entity = titleEntity
-            entityType = .app
+            entityType = title.entityType
             project = title.project
         } else {
             guard

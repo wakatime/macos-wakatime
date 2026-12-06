@@ -58,4 +58,48 @@ final class ZedTitleParserTests: XCTestCase {
         XCTAssertEqual(legacy.entity, "foo — bar.swift")
         XCTAssertEqual(legacy.project, "sample-project")
     }
+
+    func testUsesAppEntityTypeForFileNameTitles() {
+        let result = ZedTitleParser.parse("sample-project — main.swift", version: "1.10.3")
+
+        XCTAssertEqual(result.entityType, .app)
+    }
+
+    // A multi-folder Zed window titles itself "a, b — file"; the joined names are not one project.
+    func testDropsJoinedProjectOfMultiFolderWindow() {
+        let result = ZedTitleParser.parse("api, web, docs — main.swift", version: "1.30.2")
+
+        XCTAssertEqual(result.entity, "main.swift")
+        XCTAssertEqual(result.entityType, .app)
+        XCTAssertNil(result.project)
+    }
+
+    // With "window_title_format": "${projectName}${separator}${filePath}" the title carries the
+    // absolute path, so wakatime-cli can detect the project from the file's own repository.
+    func testUsesFileEntityForExistingAbsolutePath() {
+        let path = "/Users/me/code/api/src/main.swift"
+        let result = ZedTitleParser.parse("api, web — \(path)", version: "1.30.2") { $0 == path }
+
+        XCTAssertEqual(result.entity, path)
+        XCTAssertEqual(result.entityType, .file)
+        XCTAssertNil(result.project)
+    }
+
+    func testKeepsSingleFolderProjectForAbsolutePath() {
+        let path = "/Users/me/code/api/src/main.swift"
+        let result = ZedTitleParser.parse("api — \(path)", version: "1.30.2") { $0 == path }
+
+        XCTAssertEqual(result.entity, path)
+        XCTAssertEqual(result.entityType, .file)
+        XCTAssertEqual(result.project, "api")
+    }
+
+    func testKeepsAppEntityForAbsolutePathThatDoesNotExist() {
+        let path = "/Users/me/code/api/src/main.swift"
+        let result = ZedTitleParser.parse("api — \(path)", version: "1.30.2") { _ in false }
+
+        XCTAssertEqual(result.entity, path)
+        XCTAssertEqual(result.entityType, .app)
+        XCTAssertEqual(result.project, "api")
+    }
 }
