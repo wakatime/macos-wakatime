@@ -17,13 +17,28 @@ class Dependencies {
         Bundle.main.version == "local-build"
     }
 
+    // Ask the server the key belongs to ([settings] api_url, WakaTime only when unset), with the key in
+    // a header: it used to go to api.wakatime.com in the URL whatever server was configured.
+    static func userAgentsRequest(apiUrl: String?, apiKey: String) -> URLRequest? {
+        var base = apiUrl?.trimmingCharacters(in: .whitespaces) ?? ""
+        if base.isEmpty { base = "https://api.wakatime.com/api/v1" }
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: base + "/users/current/user_agents") else { return nil }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringCacheData)
+        request.setValue("Basic " + Data(apiKey.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        return request
+    }
+
     public static func recentBrowserExtension() async -> String? {
         guard
             let apiKey = ConfigFile.getSetting(section: "settings", key: "api_key"),
-            !apiKey.isEmpty
+            !apiKey.isEmpty,
+            let request = userAgentsRequest(
+                apiUrl: ConfigFile.getSetting(section: "settings", key: "api_url"),
+                apiKey: apiKey
+            )
         else { return nil }
-        let url = "https://api.wakatime.com/api/v1/users/current/user_agents?api_key=\(apiKey)"
-        let request = URLRequest(url: URL(string: url)!, cachePolicy: .reloadIgnoringCacheData)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard
