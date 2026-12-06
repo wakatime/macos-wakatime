@@ -11,10 +11,10 @@ class Dependencies {
     // carries fixes upstream doesn't have yet (WAKA-22). To move to another version, change the version
     // and checksums to that release's values (checksums_sha256.txt on the GitHub release).
     static let pinnedCLIRepository = "buluma/wakatime-cli"
-    static let pinnedCLIVersion = "2.28.4-waka.1"
+    static let pinnedCLIVersion = "2.28.4-waka.2"
     static let pinnedCLISHA256 = [
-        "arm64": "9cea276a974f280be2efd17b0b4c9f287ff988dcceb4447b8ac139293418dfa1",
-        "amd64": "e1183f17ec67420ac9f56f640fa6863f9efb32936ef50d8225067c65d000a5a1",
+        "arm64": "060ac96bf836ee6dd4fce8095cc6b1f5cc19f19f920f792be3a687d12c2113b8",
+        "amd64": "792b21670de426ce5a81c2e20ae1af26dcd478ba62eeb304a5238faa8207ecbc",
     ]
 
     public static func installDependencies() {
