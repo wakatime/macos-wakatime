@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // swiftlint:disable force_unwrapping
@@ -5,12 +6,41 @@ import Foundation
 class Dependencies {
     public static var twelveHours = 43200
 
+    // wakatime-cli is pinned instead of following upstream's latest release, so a new upstream version
+    // can't change what gets sent where until we've looked at it (WAKA-17). To move to another version,
+    // change both constants to that release's values (checksums_sha256.txt on the GitHub release).
+    static let pinnedCLIVersion = "2.28.4"
+    static let pinnedCLISHA256 = [
+        "arm64": "e70db3d824d73939bf4b79146dd3679ff429527b925a10f3d82a7291dec03c6d",
+        "amd64": "e8fed4233155e55a33d06f2bb365abe6f5bf6789b3753dea522ef3dea8bd6884",
+    ]
+
     public static func installDependencies() {
         Task {
-            if !(await isCLILatest()) {
+            if needsCLIInstall(versionOutput: installedCLIVersionOutput()) {
                 downloadCLI()
             }
         }
+    }
+
+    static func cliDownloadUrl(architecture: String) -> URL? {
+        let release = "https://github.com/wakatime/wakatime-cli/releases/download/v\(pinnedCLIVersion)"
+        return URL(string: "\(release)/wakatime-cli-darwin-\(architecture).zip")
+    }
+
+    // versionOutput is what `wakatime-cli --version` printed, nil when there is no CLI to run.
+    static func needsCLIInstall(versionOutput: String?) -> Bool {
+        guard let output = versionOutput?.trim() else { return true }
+
+        // disable updating wakatime-cli when it was built from source
+        if output == "<local-build>" { return false }
+        return output != "v" + pinnedCLIVersion
+    }
+
+    static func fileMatches(_ file: URL, sha256 expected: String) -> Bool {
+        guard let data = try? Data(contentsOf: file) else { return false }
+        let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return actual == expected.lowercased()
     }
 
     public static var isLocalDevBuild: Bool {
@@ -88,47 +118,11 @@ class Dependencies {
         return nil
     }
 
-    private static func getLatestVersion() async throws -> String? {
-        struct Release: Decodable {
-            let tagName: String
-            private enum CodingKeys: String, CodingKey {
-                case tagName = "tag_name"
-            }
-        }
-
-        let apiUrl = "https://api.github.com/repos/wakatime/wakatime-cli/releases/latest"
-        var request = URLRequest(url: URL(string: apiUrl)!, cachePolicy: .reloadIgnoringCacheData)
-        let lastModified = ConfigFile.getSetting(section: "internal", key: "cli_version_last_modified", internalConfig: true)
-        let currentVersion = ConfigFile.getSetting(section: "internal", key: "cli_version", internalConfig: true)
-        if let lastModified, currentVersion != nil {
-            request.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since")
-        }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else { return nil }
-
-        let now = Int(NSDate().timeIntervalSince1970)
-        ConfigFile.setSetting(section: "internal", key: "cli_version_last_accessed", val: String(now), internalConfig: true)
-
-        if httpResponse.statusCode == 304 {
-            // Current version is still the latest version available
-            return currentVersion
-        } else if let lastModified = httpResponse.value(forHTTPHeaderField: "Last-Modified"),
-                  let release = try? JSONDecoder().decode(Release.self, from: data) {
-            // Remote version successfully decoded
-            ConfigFile.setSetting(section: "internal", key: "cli_version_last_modified", val: lastModified, internalConfig: true)
-            ConfigFile.setSetting(section: "internal", key: "cli_version", val: release.tagName, internalConfig: true)
-            return release.tagName
-        } else {
-            // Unexpected response
-            return nil
-        }
-    }
-
-    private static func isCLILatest() async -> Bool {
+    private static func installedCLIVersionOutput() -> String? {
         let cli = NSString.path(
             withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"]
         )
-        guard FileManager.default.fileExists(atPath: cli) else { return false }
+        guard FileManager.default.fileExists(atPath: cli) else { return nil }
 
         let outputPipe = Pipe()
         let process = Process()
@@ -140,47 +134,10 @@ class Dependencies {
             try process.run()
         } catch {
             // Error running CLI process
-            return false
+            return nil
         }
         let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(decoding: outputData, as: UTF8.self)
-
-        // disable updating wakatime-cli when it was built from source
-        if output.trim() == "<local-build>" {
-            return true
-        }
-
-        let version: String?
-        if let regex = try? NSRegularExpression(pattern: "([0-9]+\\.[0-9]+\\.[0-9]+)"),
-           let match = regex.firstMatch(in: output, range: NSRange(output.startIndex..., in: output)),
-           let range = Range(match.range, in: output) {
-            version = String(output[range])
-        } else {
-            version = nil
-        }
-
-        let accessed = ConfigFile.getSetting(section: "internal", key: "cli_version_last_accessed", internalConfig: true)
-        if let accessed, let accessed = Int(accessed) {
-            let now = Int(NSDate().timeIntervalSince1970)
-            let fourHours = 4 * 3600
-            if accessed + fourHours > now {
-                Logging.default.log("Skip checking for wakatime-cli updates because recently checked \(now - accessed) seconds ago")
-                return true
-            }
-        }
-
-        let remoteVersion = try? await getLatestVersion()
-        guard let remoteVersion else {
-            // Could not retrieve remote version
-            return true
-        }
-        if let version, "v" + version == remoteVersion {
-            // Local version up to date
-            return true
-        } else {
-            // Newer version available
-            return false
-        }
+        return String(decoding: outputData, as: UTF8.self)
     }
 
     private static func downloadCLI() {
@@ -193,7 +150,11 @@ class Dependencies {
             }
         }
 
-        let url = "https://github.com/wakatime/wakatime-cli/releases/latest/download/wakatime-cli-darwin-\(architecture()).zip"
+        let arch = architecture()
+        guard let url = cliDownloadUrl(architecture: arch), let checksum = pinnedCLISHA256[arch] else {
+            Logging.default.log("No pinned wakatime-cli download for \(arch)")
+            return
+        }
         let zipFile = NSString.path(withComponents: ConfigFile.resourcesFolder + ["wakatime-cli.zip"])
         let cli = NSString.path(withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"])
         let cliReal = NSString.path(withComponents: ConfigFile.resourcesFolder + ["wakatime-cli-darwin-\(architecture())"])
@@ -207,8 +168,12 @@ class Dependencies {
             }
         }
 
-        URLSession.shared.downloadTask(with: URLRequest(url: URL(string: url)!)) { fileUrl, _, _ in
+        URLSession.shared.downloadTask(with: URLRequest(url: url)) { fileUrl, _, _ in
             guard let fileUrl else { return }
+            guard fileMatches(fileUrl, sha256: checksum) else {
+                Logging.default.log("wakatime-cli download does not match the pinned v\(pinnedCLIVersion) checksum; not installing it")
+                return
+            }
 
             do {
                 // download wakatime-cli.zip

@@ -37,6 +37,10 @@ macOS ties the Accessibility permission to how the app is signed. Builds signed 
 
 The trade-off: codesign can use the identity's key without asking, so any program running as you could sign itself as `macos-wakatime.WakaTime` with that certificate and inherit WakaTime's Accessibility permission. Ad-hoc builds don't have this, because their signature matches only that exact build. To go back to ad-hoc, remove the identity with `security delete-identity -t -c "WakaTime Local Signing" ~/Library/Keychains/login.keychain-db` (and re-grant Accessibility after the next install).
 
+### wakatime-cli version
+
+The app installs wakatime-cli into `~/.wakatime/` from a pinned upstream release (`pinnedCLIVersion` in `WakaTime/Helpers/Dependencies.swift`) and checks the download's SHA-256 before using it. It replaces any other installed version with the pinned one, leaves a source build (`--version` prints `<local-build>`) alone, and no longer follows upstream's latest release. To upgrade, set `pinnedCLIVersion` and `pinnedCLISHA256` from the new release's `checksums_sha256.txt`.
+
 ## Uninstall
 
 To uninstall, move `WakaTime.app` into your mac Trash.
