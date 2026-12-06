@@ -20,5 +20,17 @@ final class HeartbeatProjectArgumentsTests: XCTestCase {
 
     func testOmitsLastProjectFallbackForGenericApps() {
         XCTAssertEqual(WakaTime.projectArguments(project: nil, app: nil), [])
+        XCTAssertEqual(WakaTime.projectArguments(project: nil, app: nil, bundleId: "app.t3code.nightly"), [])
+    }
+
+    // Terminals without a MonitoredApp case are monitored as generic apps but are still coding tools.
+    func testKeepsLastProjectFallbackForGenericTerminals() {
+        for bundleId in ["com.mitchellh.ghostty", "com.cmuxterm.app", "org.alacritty"] {
+            XCTAssertEqual(
+                WakaTime.projectArguments(project: nil, app: nil, bundleId: bundleId),
+                ["--alternate-project", "<<LAST_PROJECT>>"],
+                bundleId
+            )
+        }
     }
 }
