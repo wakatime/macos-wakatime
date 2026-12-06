@@ -35,6 +35,8 @@ It stamps a version like `5.28.5-local.5` (one above the installed local build; 
 
 macOS ties the Accessibility permission to how the app is signed. Builds signed with the "WakaTime Local Signing" identity keep it from one install to the next; `bin/create-signing-identity.sh` creates it in the login keychain and asks for your password once to trust it for code signing (`SIGN_IDENTITY` picks another identity). Without it the build is ad-hoc signed, and after every install you have to open System Settings > Privacy & Security > Accessibility, remove WakaTime, add `/Applications/WakaTime.app` again and turn it on. The first install signed with the identity needs that once too.
 
+The trade-off: codesign can use the identity's key without asking, so any program running as you could sign itself as `macos-wakatime.WakaTime` with that certificate and inherit WakaTime's Accessibility permission. Ad-hoc builds don't have this, because their signature matches only that exact build. To go back to ad-hoc, remove the identity with `security delete-identity -t -c "WakaTime Local Signing" ~/Library/Keychains/login.keychain-db` (and re-grant Accessibility after the next install).
+
 ## Uninstall
 
 To uninstall, move `WakaTime.app` into your mac Trash.
