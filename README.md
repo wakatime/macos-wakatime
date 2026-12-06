@@ -21,6 +21,19 @@ Keep the app running in your system tray, and your Xcode usage will show on your
 
 If you run into Accessibility problems, try running `sudo tccutil reset Accessibility`.
 
+### Local build and install
+
+`bin/install-local.sh` builds this checkout as an ad-hoc signed app, without an Apple developer account:
+
+```sh
+bin/install-local.sh            # xcodegen, tests, swiftlint, Release build into build/
+bin/install-local.sh --install  # also install to /Applications and relaunch
+```
+
+It stamps a version like `5.28.5-local.5` (one above the installed local build; `--version` overrides it), and on install moves the previous app to `~/.wakatime/backup/`. `--skip-tests` and `--dry-run` are available.
+
+Every new build has a new ad-hoc signature, so macOS stops trusting it for Accessibility. After installing, open System Settings > Privacy & Security > Accessibility, remove WakaTime, add `/Applications/WakaTime.app` again and turn it on.
+
 ## Uninstall
 
 To uninstall, move `WakaTime.app` into your mac Trash.
