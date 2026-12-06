@@ -70,6 +70,19 @@ class WakaTime: HeartbeatEventHandler {
 
     // MARK: Watcher Event Handling
 
+    static func projectArguments(project: String?, app: MonitoredApp?) -> [String] {
+        if let project = project {
+            return ["--project", project]
+        }
+        // Generic apps also default to the coding category, so require a known editor or terminal.
+        switch app {
+            case .iterm2, .terminal, .warp, .xcode, .zed:
+                return ["--alternate-project", "<<LAST_PROJECT>>"]
+            default:
+                return []
+        }
+    }
+
     private func shouldSendHeartbeat(entity: String, time: Int, isWrite: Bool, category: Category) -> Bool {
         if isWrite { return true }
         if category != lastCategory { return true }
@@ -118,13 +131,7 @@ class WakaTime: HeartbeatEventHandler {
             "--alternate-branch",
             "<<LAST_BRANCH>>",
         ]
-        if let project = project {
-            args.append("--project")
-            args.append(project)
-        } else {
-            args.append("--alternate-project")
-            args.append("<<LAST_PROJECT>>")
-        }
+        args += Self.projectArguments(project: project, app: app.monitoredApp)
         if let language = language {
             args.append("--language")
             args.append(language)
