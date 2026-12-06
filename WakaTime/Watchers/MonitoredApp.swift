@@ -17,6 +17,7 @@ enum MonitoredApp: String, CaseIterable {
     case figma = "com.figma.Desktop"
     case firefox = "org.mozilla.firefox"
     case github = "com.github.GitHubClient"
+    case helium = "net.imput.helium"
     case imessage = "com.apple.MobileSMS"
     case inkscape = "org.inkscape.Inkscape"
     case iterm2 = "com.googlecode.iterm2"
@@ -109,6 +110,7 @@ enum MonitoredApp: String, CaseIterable {
         MonitoredApp.chromebeta.rawValue,
         MonitoredApp.chromecanary.rawValue,
         MonitoredApp.firefox.rawValue,
+        MonitoredApp.helium.rawValue,
         MonitoredApp.safari.rawValue,
         MonitoredApp.safaripreview.rawValue,
     ]
