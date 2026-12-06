@@ -2,6 +2,10 @@ import XCTest
 @testable import WakaTime
 
 final class HeartbeatProjectArgumentsTests: XCTestCase {
+    // <<LAST_BRANCH>> only makes sense with <<LAST_PROJECT>>: with any other project, the last branch
+    // belongs to a different repo (WAKA-20).
+    private let lastProject = ["--alternate-project", "<<LAST_PROJECT>>", "--alternate-branch", "<<LAST_BRANCH>>"]
+
     func testUsesExplicitProjectRegardlessOfApp() {
         XCTAssertEqual(WakaTime.projectArguments(project: "repo", app: .chrome), ["--project", "repo"])
         XCTAssertEqual(WakaTime.projectArguments(project: "workspace", app: .slack), ["--project", "workspace"])
@@ -9,7 +13,7 @@ final class HeartbeatProjectArgumentsTests: XCTestCase {
 
     func testKeepsLastProjectFallbackForEditorsAndTerminals() {
         for app in [MonitoredApp.iterm2, .terminal, .warp, .xcode, .zed] {
-            XCTAssertEqual(WakaTime.projectArguments(project: nil, app: app), ["--alternate-project", "<<LAST_PROJECT>>"])
+            XCTAssertEqual(WakaTime.projectArguments(project: nil, app: app), lastProject)
         }
     }
 
@@ -28,7 +32,7 @@ final class HeartbeatProjectArgumentsTests: XCTestCase {
         for bundleId in ["com.mitchellh.ghostty", "com.cmuxterm.app", "org.alacritty"] {
             XCTAssertEqual(
                 WakaTime.projectArguments(project: nil, app: nil, bundleId: bundleId),
-                ["--alternate-project", "<<LAST_PROJECT>>"],
+                lastProject,
                 bundleId
             )
         }
