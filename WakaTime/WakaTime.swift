@@ -5,7 +5,8 @@ class WakaTime: HeartbeatEventHandler {
     // MARK: Watcher
 
     let watcher = Watcher()
-    let delegate: StatusBarDelegate
+    // Weak: AppDelegate owns this object, and main.swift keeps AppDelegate alive for the process (WAKA-97).
+    weak var delegate: StatusBarDelegate?
 
     // MARK: Watcher State
 
@@ -129,7 +130,7 @@ class WakaTime: HeartbeatEventHandler {
             Logging.default.log("Failed to run wakatime-cli: \(error)")
         }
 
-        delegate.fetchToday()
+        delegate?.fetchToday()
     }
 }
 

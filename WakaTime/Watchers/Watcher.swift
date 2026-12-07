@@ -8,7 +8,8 @@ class Watcher: NSObject {
 
     var eventSourceObserver: EventSourceObserver?
     var heartbeatEventHandler: HeartbeatEventHandler?
-    var statusBarDelegate: StatusBarDelegate?
+    // Weak: the delegate (AppDelegate) owns WakaTime, which owns this watcher (WAKA-97).
+    weak var statusBarDelegate: StatusBarDelegate?
     var lastCheckedA11y = Date()
     let sessions = ForegroundSessions()
 
