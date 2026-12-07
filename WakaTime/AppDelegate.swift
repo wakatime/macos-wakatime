@@ -15,7 +15,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
 
     @Atomic var lastTodayTime = 0
     @Atomic var lastTodayText = ""
-    @Atomic var lastBrowserWarningTime = 0
+    private let browserExtensionCheck = BrowserExtensionCheck()
 
     let updater = AppUpdater(owner: "buluma", repo: "macos-wakatime")
 
@@ -197,16 +197,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
     }
 
     private func checkBrowserDuplicateTracking() {
-        // Warn about using both Browser extension and Mac app tracking a browser at same time, once per 12 hrs
-        let time = Int(NSDate().timeIntervalSince1970)
-        if time - lastBrowserWarningTime > Dependencies.twelveHours && MonitoringManager.isMonitoringBrowsing {
-            Task {
-                if let browser = await Dependencies.recentBrowserExtension() {
-                    lastBrowserWarningTime = time
-                    toastNotification("Warning: WakaTime \(browser) extension detected. " +
-                        "It’s recommended to only track browsing activity with the \(browser) " +
-                        "extension or Mac Desktop app, but not both.")
-                }
+        // Warn about using both Browser extension and Mac app tracking a browser at same time, once per 12 hrs.
+        // BrowserExtensionCheck also spaces out the requests that find nothing or fail (WAKA-110).
+        if MonitoringManager.isMonitoringBrowsing {
+            browserExtensionCheck.checkIfDue { browser in
+                self.toastNotification("Warning: WakaTime \(browser) extension detected. " +
+                    "It’s recommended to only track browsing activity with the \(browser) " +
+                    "extension or Mac Desktop app, but not both.")
             }
         }
     }

@@ -61,7 +61,8 @@ class Dependencies {
         return request
     }
 
-    public static func recentBrowserExtension() async -> String? {
+    // Failed covers anything that kept the answer from being read, so the caller can retry sooner (WAKA-110).
+    public static func recentBrowserExtension() async -> BrowserExtensionCheck.Outcome {
         guard
             let apiKey = ConfigFile.getSetting(section: "settings", key: "api_key"),
             !apiKey.isEmpty,
@@ -69,13 +70,13 @@ class Dependencies {
                 apiUrl: ConfigFile.getSetting(section: "settings", key: "api_url"),
                 apiKey: apiKey
             )
-        else { return nil }
+        else { return .none }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard
                 let httpResponse = response as? HTTPURLResponse,
                 httpResponse.statusCode == 200
-            else { return nil }
+            else { return .failed }
 
             struct Resp: Decodable {
                 let data: [UserAgent]
@@ -110,13 +111,13 @@ class Dependencies {
                     }
                 }
 
-                return agent.editor
+                return .found(editor)
             }
         } catch {
             Logging.default.log("Request error checking for conflicting browser extension: \(error)")
-            return nil
+            return .failed
         }
-        return nil
+        return .none
     }
 
     // ~/.wakatime/wakatime-cli: the link the installer points at the current binary, and what heartbeats and
