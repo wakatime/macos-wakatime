@@ -9,8 +9,10 @@ class Watcher: NSObject {
     var eventSourceObserver: EventSourceObserver?
     var heartbeatEventHandler: HeartbeatEventHandler?
     var statusBarDelegate: StatusBarDelegate?
-    var lastCheckedA11y = Date()
+    // Starts now because the app asks for the permission at launch.
+    var a11yRecheck = A11yPermissionRecheck(lastChecked: Date())
     let sessions = ForegroundSessions()
+    private let observerSetupRetry = ObserverSetupRetry()
 
     // App versions and the Xcode build state are written on the main thread (app activation, Accessibility
     // callbacks) and read from the watcher's queues and the heartbeat sender, so both go through stateLock (WAKA-46).
@@ -107,7 +109,8 @@ class Watcher: NSObject {
         return appVersions[id]
     }
 
-    private func watch(session: ForegroundSession) {
+    // attempt counts retries of a failed observer setup for this session (WAKA-88).
+    private func watch(session: ForegroundSession, attempt: Int = 0) {
         let app = session.app
         setAppVersion(app)
 
@@ -170,15 +173,24 @@ class Watcher: NSObject {
         } catch {
             Logging.default.log("Failed to setup AXObserver: \(error.localizedDescription)")
 
+            // A partly set up observer was never added to the run loop or stored, so it is released here along
+            // with the notifications it was given. The app could be still launching, so try again for this
+            // session; retrying does not prompt, so it does not depend on the permission setting (WAKA-88).
+            let retry: (ForegroundSession, Int) -> Void = { [weak self] session, attempt in
+                self?.watch(session: session, attempt: attempt)
+            }
+            if observerSetupRetry.failed(attempt: attempt, session: session, sessions: sessions, retry: retry) {
+                Logging.default.log("Retrying AXObserver setup for \(app.localizedName ?? "nil") in \(observerSetupRetry.delay)s")
+            }
+
             guard PropertiesManager.shouldRequestA11yPermission else {
                 return
             }
 
-            // TODO: App could be still launching, retry setting AXObserver in 20 seconds for this app
-
-            if lastCheckedA11y.timeIntervalSinceNow > 60 {
-                lastCheckedA11y = Date()
-                self.statusBarDelegate?.a11yStatusChanged(Accessibility.requestA11yPermission())
+            // Only reads the permission to update the menu: the system prompt is shown at launch and from the menu
+            // item, and a failed setup here (retries included) must not reopen it every minute (WAKA-88).
+            if a11yRecheck.shouldCheck() {
+                self.statusBarDelegate?.a11yStatusChanged(Accessibility.hasA11yPermission())
             }
         }
     }
