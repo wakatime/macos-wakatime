@@ -6,13 +6,31 @@ class Watcher: NSObject {
     let callbackQueue = DispatchQueue(label: "com.WakaTime.Watcher.callbackQueue", qos: .utility)
     private let monitorQueue = DispatchQueue(label: "com.WakaTime.Watcher.monitorQueue", qos: .utility)
 
-    var appVersions: [String: String] = [:]
     var eventSourceObserver: EventSourceObserver?
     var heartbeatEventHandler: HeartbeatEventHandler?
     var statusBarDelegate: StatusBarDelegate?
     var lastCheckedA11y = Date()
-    var isBuilding = false
     let sessions = ForegroundSessions()
+
+    // App versions and the Xcode build state are written on the main thread (app activation, Accessibility
+    // callbacks) and read from the watcher's queues and the heartbeat sender, so both go through stateLock (WAKA-46).
+    private let stateLock = NSLock()
+    private var appVersions: [String: String] = [:]
+    private var building = false
+
+    var isBuilding: Bool {
+        get {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return building
+        }
+        set {
+            stateLock.lock()
+            building = newValue
+            stateLock.unlock()
+        }
+    }
+
     var activeApp: NSRunningApplication? { sessions.current?.app }
 
     private var observer: AXObserver?
@@ -69,19 +87,23 @@ class Watcher: NSObject {
         setAppVersion(app)
     }
 
-    private func setAppVersion(_ app: NSRunningApplication) {
-        guard
-            let id = app.bundleIdentifier,
-            appVersions[id] == nil,
-            let url = app.bundleURL,
-            let bundle = Bundle(url: url)
-        else { return }
+    func setAppVersion(_ app: NSRunningApplication) {
+        guard let id = app.bundleIdentifier, getAppVersion(app) == nil else { return }
 
-        appVersions[id] = "\(bundle.version)-\(bundle.build)".filter { !$0.isWhitespace }
+        // Read the bundle outside the lock so a heartbeat looking up a version never waits on the disk.
+        guard let url = app.bundleURL, let bundle = Bundle(url: url) else { return }
+        let version = "\(bundle.version)-\(bundle.build)".filter { !$0.isWhitespace }
+
+        stateLock.lock()
+        if appVersions[id] == nil { appVersions[id] = version }
+        stateLock.unlock()
     }
 
     public func getAppVersion(_ app: NSRunningApplication) -> String? {
         guard let id = app.bundleIdentifier else { return nil }
+
+        stateLock.lock()
+        defer { stateLock.unlock() }
         return appVersions[id]
     }
 
