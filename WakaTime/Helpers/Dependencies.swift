@@ -161,7 +161,8 @@ class Dependencies {
     // unpacked into a staging folder next to the CLI, the binary is run to check its version, and only then is
     // it renamed over wakatime-cli-darwin-<arch> and the wakatime-cli link pointed at it. rename(2) replaces a
     // path in one step, so anything running the CLI meanwhile finds the old binary or the new one, never a
-    // missing or half-written file. Any failure leaves the previous install as it was (WAKA-35).
+    // missing or half-written file. Any failure leaves the previous install as it was (WAKA-35), including one
+    // pointing the link after the binary was already replaced: the previous binary is put back (WAKA-93).
     static func installCLI(fromZip zip: URL, into dir: URL, architecture: String, expectedVersion: String = pinnedCLIVersion) throws {
         let fileManager = FileManager.default
         let staging = dir.appendingPathComponent(".wakatime-cli-staging-\(UUID().uuidString)")
@@ -185,18 +186,38 @@ class Dependencies {
         guard version == "v" + expectedVersion else { throw CLIInstallError.wrongVersion(version) }
 
         let binary = dir.appendingPathComponent(name)
+        // The binary is swapped in before the link, so a link step that fails afterwards must undo it. A hard
+        // link keeps the previous binary in the staging folder without taking it off its path, so restoring it
+        // is one more rename(2) and the path is never missing, even while undoing (WAKA-93).
+        let previous = staging.appendingPathComponent("previous-\(name)")
+        let hasPrevious = link(binary.path, previous.path) == 0
+        guard hasPrevious || errno == ENOENT else { throw CLIInstallError.replaceFailed(path: binary.path, errno: errno) }
         try replace(binary, with: staged)
 
-        let link = dir.appendingPathComponent("wakatime-cli")
-        if (try? fileManager.destinationOfSymbolicLink(atPath: link.path)) != binary.path {
-            let newLink = dir.appendingPathComponent(".wakatime-cli-link-\(UUID().uuidString)")
-            try fileManager.createSymbolicLink(atPath: newLink.path, withDestinationPath: binary.path)
-            do {
-                try replace(link, with: newLink)
-            } catch {
-                try? fileManager.removeItem(at: newLink)
-                throw error
+        do {
+            try pointLink(in: dir, at: binary)
+        } catch {
+            if hasPrevious {
+                try? replace(binary, with: previous)
+            } else {
+                try? fileManager.removeItem(at: binary)
             }
+            throw error
+        }
+    }
+
+    private static func pointLink(in dir: URL, at binary: URL) throws {
+        let fileManager = FileManager.default
+        let link = dir.appendingPathComponent("wakatime-cli")
+        guard (try? fileManager.destinationOfSymbolicLink(atPath: link.path)) != binary.path else { return }
+
+        let newLink = dir.appendingPathComponent(".wakatime-cli-link-\(UUID().uuidString)")
+        try fileManager.createSymbolicLink(atPath: newLink.path, withDestinationPath: binary.path)
+        do {
+            try replace(link, with: newLink)
+        } catch {
+            try? fileManager.removeItem(at: newLink)
+            throw error
         }
     }
 
