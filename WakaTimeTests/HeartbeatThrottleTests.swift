@@ -57,6 +57,36 @@ final class HeartbeatThrottleTests: XCTestCase {
         XCTAssertTrue(claim(throttle, entity: "a.swift", time: 1_001))
     }
 
+    // A heartbeat that never reached wakatime-cli must not hold back the next one (WAKA-108).
+    func testReleasedClaimDoesNotThrottleTheNextHeartbeat() {
+        let throttle = HeartbeatThrottle()
+        XCTAssertTrue(claim(throttle, entity: "a.swift", time: 1_000))
+        XCTAssertTrue(claim(throttle, entity: "b.swift", time: 1_010))
+        throttle.release(entity: "b.swift", time: 1_010, category: .coding)
+
+        XCTAssertTrue(claim(throttle, entity: "b.swift", time: 1_011))
+    }
+
+    func testReleaseRestoresTheHeartbeatSentBefore() {
+        let throttle = HeartbeatThrottle()
+        XCTAssertTrue(claim(throttle, entity: "a.swift", time: 1_000))
+        XCTAssertTrue(claim(throttle, entity: "b.swift", time: 1_010))
+        throttle.release(entity: "b.swift", time: 1_010, category: .coding)
+
+        XCTAssertFalse(claim(throttle, entity: "a.swift", time: 1_020))
+    }
+
+    // By the time a launch fails, a newer heartbeat may already have been claimed; releasing the failed one
+    // must not undo it.
+    func testReleaseKeepsANewerClaim() {
+        let throttle = HeartbeatThrottle()
+        XCTAssertTrue(claim(throttle, entity: "a.swift", time: 1_000))
+        XCTAssertTrue(claim(throttle, entity: "b.swift", time: 1_010))
+        throttle.release(entity: "a.swift", time: 1_000, category: .coding)
+
+        XCTAssertFalse(claim(throttle, entity: "b.swift", time: 1_020))
+    }
+
     func testPrepareIsSkippedForThrottledActivity() {
         let throttle = HeartbeatThrottle()
         XCTAssertTrue(claim(throttle, entity: "a.swift"))
