@@ -116,17 +116,12 @@ class WakaTime: HeartbeatEventHandler {
             args.append("--write")
         }
 
-        Logging.default.log("Sending heartbeat with: \(args)")
-
         process.arguments = args
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        do {
-            // Use WakaTime's custom execute() method to run the process. This will call Process.launch()
-            // with ObjC exception bridging on macOS 12 or earlier and Process.run() on macOS 13 or newer.
-            try process.execute()
-        } catch {
-            Logging.default.log("Failed to run wakatime-cli: \(error)")
+        let report = HeartbeatReport(appName: appName, entityType: entityType, category: category, isWrite: isWrite)
+        if !report.send(process) {
+            throttle.release(entity: entity, time: time, category: category)
         }
 
         delegate.fetchToday()
