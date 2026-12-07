@@ -5,11 +5,27 @@ class Logging {
     static let `default` = Logging()
     private var filePath: String?
 
+    // log() runs on the main thread and the watcher's queues while Settings turns file logging on and off, so
+    // filePath and the whole rotate/open/append step are guarded by one lock; otherwise writes interleave, and
+    // the create-if-missing path could replace a file another thread just appended to (WAKA-109). A lock rather
+    // than an async queue keeps deactivate immediate and needs no flushing; each write is one short append.
+    private let lock = NSLock()
+    private let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return formatter
+    }()
+
     // The log file is appended to for as long as logging is on, so cap it: past this size it moves to
     // <file>.1 (replacing the previous one) and a new file starts. At most about twice this is kept.
     static let maxFileBytes: UInt64 = 5 * 1024 * 1024
 
-    private init() {}
+    private let maxBytes: UInt64
+
+    // Tests use their own instance with a small limit; the app only uses `default` (WAKA-109).
+    init(maxFileBytes: UInt64 = Logging.maxFileBytes) {
+        maxBytes = maxFileBytes
+    }
 
     static func rotateIfNeeded(filePath: String, maxBytes: UInt64) {
         let fileManager = FileManager.default
@@ -25,6 +41,8 @@ class Logging {
 
     // Configures logging to also write to a file at the given path.
     func configure(filePath: String) {
+        lock.lock()
+        defer { lock.unlock() }
         self.filePath = filePath
     }
 
@@ -35,19 +53,22 @@ class Logging {
     }
 
     func deactivateLoggingToFile() {
+        lock.lock()
+        defer { lock.unlock() }
         filePath = nil
     }
 
     func log(_ message: String, type: OSLogType = .default) {
         os_log("%{public}@", log: .default, type: type, message)
 
+        lock.lock()
+        defer { lock.unlock() }
+
         if let filePath {
-            let dateFormatter = DateFormatter()
-            dateFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
             let timestamp = dateFormatter.string(from: Date())
             let logMessage = "\(timestamp): \(message)\n"
 
-            Self.rotateIfNeeded(filePath: filePath, maxBytes: Self.maxFileBytes)
+            Self.rotateIfNeeded(filePath: filePath, maxBytes: maxBytes)
 
             // Attempt to append the log message to the log file
             if let fileHandle = FileHandle(forWritingAtPath: filePath) {
