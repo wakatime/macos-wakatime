@@ -13,7 +13,7 @@ on:
 jobs:
   test:
     name: Tests and Build
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       -
         name: Checkout
