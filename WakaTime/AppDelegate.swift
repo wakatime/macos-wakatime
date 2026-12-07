@@ -13,9 +13,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
     var monitoredAppsWindowController = MonitoredAppsWindowController()
     var wakaTime: WakaTime?
 
-    @Atomic var lastTodayTime = 0
-    @Atomic var lastTodayText = ""
-    @Atomic var lastBrowserWarningTime = 0
+    private let browserExtensionCheck = BrowserExtensionCheck()
+    // Set before anything can call fetchToday; a lazy var would race between the threads that do (WAKA-107).
+    private var todayRefresher: TodayRefresher!
 
     let updater = AppUpdater(owner: "buluma", repo: "macos-wakatime")
 
@@ -67,6 +67,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Quit", action: #selector(AppDelegate.quitClicked(_:)), keyEquivalent: "")
 
+        todayRefresher = TodayRefresher { [unowned self] in self.runTodayCLI() }
         wakaTime = WakaTime(self)
 
         settingsWindowController.settingsView.delegate = self
@@ -197,16 +198,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
     }
 
     private func checkBrowserDuplicateTracking() {
-        // Warn about using both Browser extension and Mac app tracking a browser at same time, once per 12 hrs
-        let time = Int(NSDate().timeIntervalSince1970)
-        if time - lastBrowserWarningTime > Dependencies.twelveHours && MonitoringManager.isMonitoringBrowsing {
-            Task {
-                if let browser = await Dependencies.recentBrowserExtension() {
-                    lastBrowserWarningTime = time
-                    toastNotification("Warning: WakaTime \(browser) extension detected. " +
-                        "It’s recommended to only track browsing activity with the \(browser) " +
-                        "extension or Mac Desktop app, but not both.")
-                }
+        // Warn about using both Browser extension and Mac app tracking a browser at same time, once per 12 hrs.
+        // BrowserExtensionCheck also spaces out the requests that find nothing or fail (WAKA-110).
+        if MonitoringManager.isMonitoringBrowsing {
+            browserExtensionCheck.checkIfDue { browser in
+                self.toastNotification("Warning: WakaTime \(browser) extension detected. " +
+                    "It’s recommended to only track browsing activity with the \(browser) " +
+                    "extension or Mac Desktop app, but not both.")
             }
         }
     }
@@ -267,14 +265,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
             return
         }
 
-        let time = Int(NSDate().timeIntervalSince1970)
-        guard lastTodayTime + 120 < time else {
-            setText(lastTodayText)
-            return
+        // Runs wakatime-cli on the refresher's queue, never on the caller's thread (WAKA-107).
+        todayRefresher.refresh { text in
+            // The setting may have been turned off while the CLI ran.
+            guard PropertiesManager.shouldDisplayTodayInStatusBar else { return }
+
+            self.setText(text)
         }
+    }
 
-        lastTodayTime = time
-
+    // Today's text from wakatime-cli, nil when it could not run or exited non-zero (WAKA-107).
+    private func runTodayCLI() -> String? {
         let cli = Dependencies.cliPath
         let process = Process()
         process.launchPath = cli
@@ -297,15 +298,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
             try process.execute()
         } catch {
             Logging.default.log("Failed to run wakatime-cli fetching Today coding activity: \(error)")
-            return
+            return nil
         }
 
         let handle = pipe.fileHandleForReading
         let data = handle.readDataToEndOfFile()
-        let text = (String(data: data, encoding: String.Encoding.utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        lastTodayText = text
-        setText(text)
+        process.waitUntilExit()
 
         checkBrowserDuplicateTracking()
+
+        guard process.terminationStatus == 0 else {
+            Logging.default.log("wakatime-cli fetching Today coding activity exited with \(process.terminationStatus)")
+            return nil
+        }
+
+        return (String(data: data, encoding: String.Encoding.utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

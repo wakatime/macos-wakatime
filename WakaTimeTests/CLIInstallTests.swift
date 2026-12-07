@@ -106,6 +106,28 @@ final class CLIInstallTests: XCTestCase {
         XCTAssertEqual(stagingLeftovers, [])
     }
 
+    // The binary is swapped in before the link. A link step that fails afterwards (here: a directory where the
+    // link goes, so rename(2) cannot replace it) must put the previous binary back (WAKA-93).
+    func testFailedLinkStepRestoresThePreviousBinary() throws {
+        try "#!/bin/sh\necho v2.28.4\n".write(to: binary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        try FileManager.default.createDirectory(at: cliLink, withIntermediateDirectories: false)
+
+        XCTAssertThrowsError(try install(makeZip(printing: "v2.28.4-waka.1")))
+
+        XCTAssertEqual(Dependencies.cliVersionOutput(at: binary.path)?.trim(), "v2.28.4")
+        XCTAssertEqual(stagingLeftovers, [])
+    }
+
+    func testFailedLinkStepOnCleanInstallLeavesNoBinary() throws {
+        try FileManager.default.createDirectory(at: cliLink, withIntermediateDirectories: false)
+
+        XCTAssertThrowsError(try install(makeZip(printing: "v2.28.4-waka.1")))
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: binary.path))
+        XCTAssertEqual(stagingLeftovers, [])
+    }
+
     func testCLIPathIsTheSharedLink() {
         XCTAssertEqual(Dependencies.cliPath, NSString.path(withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"]))
     }
