@@ -12,11 +12,15 @@
 # SIGN_IDENTITY), macOS keeps the Accessibility permission across builds. Without it the build is ad-hoc
 # signed, and every install needs Accessibility re-granted: remove WakaTime in System Settings >
 # Privacy & Security > Accessibility, add the new app and turn it on.
+#
+# APP_DEST and BACKUP_DIR override where --install puts the app and its backup, for trying the install on
+# a scratch path. The running WakaTime is only quit and relaunched when APP_DEST is the default.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_DEST="/Applications/WakaTime.app"
-BACKUP_DIR="$HOME/.wakatime/backup"
+DEFAULT_APP_DEST="/Applications/WakaTime.app"
+APP_DEST="${APP_DEST:-$DEFAULT_APP_DEST}"
+BACKUP_DIR="${BACKUP_DIR:-$HOME/.wakatime/backup}"
 DERIVED="$REPO/build/DerivedData"
 BUILT_APP="$DERIVED/Build/Products/Release/WakaTime.app"
 
@@ -30,7 +34,7 @@ while [ $# -gt 0 ]; do
         --skip-tests) skip_tests=true ;;
         --dry-run) dry_run=true ;;
         --version) version="${2:?--version needs a value}"; shift ;;
-        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -114,19 +118,47 @@ echo "== install"
 signer() { codesign -dv --verbose=2 "$1" 2>&1 | sed -n 's/^Authority=//p' | head -1; }
 previous_signer=""
 [ -d "$APP_DEST" ] && previous_signer="$(signer "$APP_DEST")"
+# The new build is copied next to APP_DEST (same volume, so the final mv is a rename) and checked before
+# the previous app is touched. A failed copy or check then leaves the installed app as it was, and a failed
+# swap puts the previous app back (WAKA-111).
+staged="$(dirname "$APP_DEST")/.WakaTime-staging-$$.app"
+$dry_run || trap 'rm -rf "$staged"' EXIT
+run ditto "$BUILT_APP" "$staged"
+run codesign --verify --deep --strict "$staged"
+if ! $dry_run; then
+    staged_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$staged/Contents/Info.plist")"
+    [ "$staged_version" = "$version" ] || die "staged app reports version $staged_version, expected $version"
+fi
+# Quitting and relaunching go by app name, so they would hit the installed WakaTime even when APP_DEST
+# points somewhere else.
+manage_running=false
+[ "$APP_DEST" = "$DEFAULT_APP_DEST" ] && manage_running=true
 run mkdir -p "$BACKUP_DIR"
+backup=""
 if [ -d "$APP_DEST" ]; then
     old="$(installed_version)"
     backup="$BACKUP_DIR/WakaTime-${old:-unknown}-$(date +%Y%m%d-%H%M%S).app"
-    run osascript -e 'tell application "WakaTime" to quit' || true
-    if ! $dry_run; then
-        for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -xq WakaTime || break; sleep 1; done
-        ! pgrep -xq WakaTime || die "WakaTime did not quit; quit it and run again"
+    if $manage_running; then
+        run osascript -e 'tell application "WakaTime" to quit' || true
+        if ! $dry_run; then
+            for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -xq WakaTime || break; sleep 1; done
+            ! pgrep -xq WakaTime || die "WakaTime did not quit; quit it and run again"
+        fi
     fi
     run mv "$APP_DEST" "$backup"
     echo "   previous build moved to $backup"
 fi
-run ditto "$BUILT_APP" "$APP_DEST"
+if ! run mv "$staged" "$APP_DEST"; then
+    if [ -n "$backup" ]; then
+        run mv "$backup" "$APP_DEST" || die "install failed and the previous build could not be restored; it is at $backup"
+        die "install failed; previous build restored to $APP_DEST"
+    fi
+    die "install failed"
+fi
+if ! $manage_running; then
+    echo "== installed WakaTime $version to $APP_DEST (not relaunched: APP_DEST is not $DEFAULT_APP_DEST)"
+    exit 0
+fi
 # Start it with a clean environment, as Finder or the Dock would. `open` passes the caller's
 # environment to the app, and tools that clean up processes carrying their markers (T3 Code kills
 # anything with its thread variables) then kill WakaTime minutes after the install.
