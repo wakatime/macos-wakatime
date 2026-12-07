@@ -442,10 +442,12 @@ class MonitoringManager {
     }
 
     static func project(for app: NSRunningApplication, _ element: AXUIElement) -> String? {
+        let source = ProjectSource(app: app.monitoredApp, bundleId: app.bundleIdentifier)
+        if source.readsTitle {
+            return source.project(fromTitle: element.rawTitle, appVersion: appVersion(app))
+        }
+
         guard let monitoredApp = app.monitoredApp else {
-            if let bundleId = app.bundleIdentifier, WakaTime.genericTerminalBundleIds.contains(bundleId) {
-                return TerminalTitleParser.project(from: element.rawTitle)
-            }
             guard let url = currentBrowserUrl(for: app, element) else { return nil }
             return project(from: url)
         }
@@ -454,10 +456,6 @@ class MonitoringManager {
         switch monitoredApp {
             case .slack:
                 return extractSuffix(element.rawTitle, separator: " - ", offset: 1)
-            case .t3code:
-                return T3CodeTitleParser.project(from: element.rawTitle)
-            case .zed:
-                return zedTitle(for: app, element).project
             default:
                 guard let url = currentBrowserUrl(for: app, element) else { return nil }
                 return project(from: url)
@@ -465,8 +463,11 @@ class MonitoringManager {
     }
 
     private static func zedTitle(for app: NSRunningApplication, _ element: AXUIElement) -> ZedTitleParser.Result {
-        let version = app.bundleURL.flatMap { Bundle(url: $0)?.version }
-        return ZedTitleParser.parse(element.rawTitle, version: version)
+        ZedTitleParser.parse(element.rawTitle, version: appVersion(app))
+    }
+
+    private static func appVersion(_ app: NSRunningApplication) -> String? {
+        app.bundleURL.flatMap { Bundle(url: $0)?.version }
     }
 
     struct Pattern {

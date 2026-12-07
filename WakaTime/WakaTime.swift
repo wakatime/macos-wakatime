@@ -65,24 +65,8 @@ class WakaTime: HeartbeatEventHandler {
 
     // MARK: Watcher Event Handling
 
-    // Terminals with no MonitoredApp case, so monitored as generic apps: Ghostty, cmux, Alacritty.
-    static let genericTerminalBundleIds: Set<String> = ["com.mitchellh.ghostty", "com.cmuxterm.app", "org.alacritty"]
-
     static func projectArguments(project: String?, app: MonitoredApp?, bundleId: String? = nil) -> [String] {
-        if let project = project {
-            return ["--project", project]
-        }
-        // The last branch only belongs with the last project; next to any other project it names a branch
-        // of a different repo.
-        let lastProject = ["--alternate-project", "<<LAST_PROJECT>>", "--alternate-branch", "<<LAST_BRANCH>>"]
-        // Generic apps also default to the coding category, so require a known editor or terminal.
-        switch app {
-            case .iterm2, .terminal, .warp, .xcode, .zed:
-                return lastProject
-            default:
-                if let bundleId, genericTerminalBundleIds.contains(bundleId) { return lastProject }
-                return []
-        }
+        ProjectSource(app: app, bundleId: bundleId).projectArguments(project: project)
     }
 
     public func handleHeartbeatEvent(
