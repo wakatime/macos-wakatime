@@ -101,6 +101,8 @@ enum MonitoredApp: String, CaseIterable {
 
     static let electronAppIds = [
         MonitoredApp.figma.rawValue,
+        // Its toolbar, which names the selected repository, is web content (WAKA-89).
+        MonitoredApp.github.rawValue,
         MonitoredApp.slack.rawValue,
     ]
 

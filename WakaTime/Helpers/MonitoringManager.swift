@@ -452,8 +452,13 @@ class MonitoringManager {
             return project(from: url)
         }
 
-        // TODO: detect repo from GitHub Desktop Client if possible
         switch monitoredApp {
+            case .github:
+                // The toolbar comes before the repository's contents, so the search stops early (WAKA-89).
+                let button = element.firstDescendantWhere {
+                    $0.role == kAXButtonRole && GitHubDesktopRepositoryParser.isRepositoryButton(title: $0.rawTitle)
+                }
+                return GitHubDesktopRepositoryParser.repository(from: button?.rawTitle)
             case .slack:
                 return extractSuffix(element.rawTitle, separator: " - ", offset: 1)
             default:
