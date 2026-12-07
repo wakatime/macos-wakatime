@@ -56,8 +56,10 @@ vertical_whitespace:
 comma: error
 colon:
   severity: error
-opening_brace: error
-empty_count: error
+opening_brace:
+  severity: error
+empty_count:
+  severity: error
 legacy_constructor: error
 statement_position:
   statement_mode: default
