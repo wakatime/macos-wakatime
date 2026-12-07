@@ -19,7 +19,7 @@ class Watcher: NSObject {
     private var observingActivityTextElement: AXUIElement?
     private var fileMonitor: FileMonitor?
     private var selectedText: String?
-    private var lastValidHeartbeatForApp = [String: HeartbeatData]()
+    private var replay = HeartbeatReplay()
 
     override init() {
         super.init()
@@ -124,15 +124,9 @@ class Watcher: NSObject {
                             let bundleId = app.bundleIdentifier
                         else { return }
 
-                        var heartbeat = MonitoringManager.heartbeatData(app)
+                        let capture = MonitoringManager.capture(app)
 
-                        if let heartbeat {
-                            self?.lastValidHeartbeatForApp[bundleId] = heartbeat
-                        } else {
-                            heartbeat = self?.lastValidHeartbeatForApp[bundleId]
-                        }
-
-                        if let heartbeat {
+                        if let heartbeat = self?.replay.heartbeat(for: capture, bundleId: bundleId) {
                             self?.heartbeatEventHandler?.handleHeartbeatEvent(
                                 app: app,
                                 entity: heartbeat.entity,
@@ -296,5 +290,25 @@ private func observerCallback(
             }
         default:
             break
+    }
+}
+
+// Decides what to send for each capture, per app. A failed Accessibility read repeats the app's last heartbeat,
+// since such failures are usually momentary. A filtered browser site sends nothing and forgets the last
+// heartbeat, so a later failed read cannot replay the previous site while the excluded one is open (WAKA-33).
+struct HeartbeatReplay {
+    private var lastCaptured = [String: HeartbeatData]()
+
+    mutating func heartbeat(for capture: HeartbeatCapture, bundleId: String) -> HeartbeatData? {
+        switch capture {
+            case .captured(let heartbeat):
+                lastCaptured[bundleId] = heartbeat
+                return heartbeat
+            case .filtered:
+                lastCaptured[bundleId] = nil
+                return nil
+            case .unavailable:
+                return lastCaptured[bundleId]
+        }
     }
 }

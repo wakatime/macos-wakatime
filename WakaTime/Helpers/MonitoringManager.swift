@@ -43,11 +43,65 @@ class MonitoringManager {
         return isAppBrowser(for: bundleId)
     }
 
-    static func heartbeatData(_ app: NSRunningApplication) -> HeartbeatData? {
+    static func capture(_ app: NSRunningApplication) -> HeartbeatCapture {
         let pid = app.processIdentifier
 
-        guard let activeWindow = AXUIElementCreateApplication(pid).activeWindow else { return nil }
+        guard let activeWindow = AXUIElementCreateApplication(pid).activeWindow else { return .unavailable }
 
+        if isAppBrowser(app) {
+            return browserCapture(
+                url: currentBrowserUrl(for: app, activeWindow),
+                isAllowed: FilterManager.filterBrowsedSites,
+                domainPreference: PropertiesManager.domainPreference
+            ) { url in
+                language(for: app, activeWindow, url: url)
+            }
+        }
+
+        guard let heartbeat = heartbeatData(app, activeWindow) else { return .unavailable }
+        return .captured(heartbeat)
+    }
+
+    // Builds a browser heartbeat from one read of the address, so the filter decision and the entity, project,
+    // category and language all describe the same page. A filtered site is reported as such rather than as a
+    // failed read, so the watcher never replays the previous site in its place (WAKA-33).
+    static func browserCapture(
+        url: String?,
+        isAllowed: (String) -> Bool,
+        domainPreference: PropertiesManager.DomainPreferenceType,
+        language: (String) -> String?
+    ) -> HeartbeatCapture {
+        guard let url else { return .unavailable }
+        guard isAllowed(url) else { return .filtered }
+
+        let entity: String?
+        let entityType: EntityType
+        switch domainPreference {
+            case .domain:
+                entity = domainFromUrl(url)
+                entityType = .domain
+            case .url:
+                entity = url
+                entityType = .url
+        }
+        guard let entity else { return .unavailable }
+
+        let project = project(from: url)
+        var language = language(url)
+        if project != nil && language == nil {
+            language = "<<LAST_LANGUAGE>>"
+        }
+
+        return .captured(HeartbeatData(
+            entity: entity,
+            entityType: entityType,
+            project: project,
+            language: language,
+            category: category(from: url)
+        ))
+    }
+
+    private static func heartbeatData(_ app: NSRunningApplication, _ activeWindow: AXUIElement) -> HeartbeatData? {
         let entity: String
         let entityType: EntityType
         let project: String?
@@ -69,7 +123,7 @@ class MonitoringManager {
             project = Self.project(for: app, activeWindow)
         }
 
-        var language = language(for: app, activeWindow)
+        var language = language(for: app, activeWindow, url: nil)
         if project != nil && language == nil {
             language = "<<LAST_LANGUAGE>>"
         }
@@ -139,18 +193,8 @@ class MonitoringManager {
 
     static var monitoringKey = "wakatime_monitored_apps"
 
+    // Browsers never get here: capture(_:) builds their heartbeat in browserCapture.
     static func entity(for app: NSRunningApplication, _ element: AXUIElement) -> (String?, EntityType)? {
-        if MonitoringManager.isAppBrowser(app) {
-            guard
-                let url = currentBrowserUrl(for: app, element),
-                FilterManager.filterBrowsedSites(url)
-            else { return nil }
-
-            guard PropertiesManager.domainPreference == .domain else { return (url, .url) }
-
-            return (domainFromUrl(url), .domain)
-        }
-
         guard let monitoredApp = app.monitoredApp else { return (title(for: app, element), .app) }
 
         switch monitoredApp {
@@ -295,13 +339,9 @@ class MonitoringManager {
         }
     }
 
+    // Browsers never get here: capture(_:) takes their category from the address in browserCapture.
     static func category(for app: NSRunningApplication, _ element: AXUIElement) -> Category {
         guard let monitoredApp = app.monitoredApp else { return .coding }
-
-        if isAppBrowser(app) {
-            guard let url = currentBrowserUrl(for: app, element) else { return .browsing }
-            return category(from: url)
-        }
 
         switch monitoredApp {
             case .adobeaftereffect:
@@ -467,7 +507,8 @@ class MonitoringManager {
         return nil
     }
 
-    static func language(for app: NSRunningApplication, _ element: AXUIElement) -> String? {
+    // url is the browser address already read for this heartbeat; nil for apps that are not browsers.
+    static func language(for app: NSRunningApplication, _ element: AXUIElement, url: String?) -> String? {
         guard let monitoredApp = app.monitoredApp else { return nil }
 
         switch monitoredApp {
@@ -475,7 +516,7 @@ class MonitoringManager {
                 return "Image (svg)"
             case .chrome, .chromebeta, .chromecanary:
                 do {
-                    guard let url = currentBrowserUrl(for: app, element) else { return nil }
+                    guard let url else { return nil }
 
                     let regex = try NSRegularExpression(pattern: "github.com/[^/]+/[^/]+/?$")
                     let nsrange = NSRange(url.startIndex..<url.endIndex, in: url)
@@ -656,10 +697,19 @@ class MonitoringManager {
     }
 }
 
-struct HeartbeatData {
+struct HeartbeatData: Equatable {
     var entity: String
     var entityType: EntityType
     var project: String?
     var language: String?
     var category: Category?
+}
+
+// What one look at the active window found.
+enum HeartbeatCapture: Equatable {
+    case captured(HeartbeatData)
+    // A browser is on a site the filter excludes: nothing may be recorded for it.
+    case filtered
+    // Accessibility could not read the window, often only for a moment.
+    case unavailable
 }
