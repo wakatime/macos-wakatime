@@ -9,12 +9,8 @@ class WakaTime: HeartbeatEventHandler {
 
     // MARK: Watcher State
 
-    // Note: The lastEntity and lastTime member vars are read and written on a worker thread.
-    // To ensure that they can be accessed concurrently from other threads without issues,
-    // they are declared atomic here
-    @Atomic var lastEntity = ""
-    @Atomic var lastTime = 0
-    @Atomic var lastCategory = Category.coding
+    // Heartbeats are reported from a worker thread and from the main thread; the throttle serializes them.
+    let throttle = HeartbeatThrottle()
 
     // MARK: Initialization and Setup
 
@@ -89,15 +85,6 @@ class WakaTime: HeartbeatEventHandler {
         }
     }
 
-    private func shouldSendHeartbeat(entity: String, time: Int, isWrite: Bool, category: Category) -> Bool {
-        if isWrite { return true }
-        if category != lastCategory { return true }
-        if !entity.isEmpty && entity != lastEntity { return true }
-        if lastTime + 120 < time { return true }
-
-        return false
-    }
-
     public func handleHeartbeatEvent(
         app: NSRunningApplication,
         entity: String,
@@ -108,17 +95,20 @@ class WakaTime: HeartbeatEventHandler {
         isWrite: Bool) {
         let time = Int(NSDate().timeIntervalSince1970)
         let category = category ?? Category.coding
-        guard shouldSendHeartbeat(entity: entity, time: time, isWrite: isWrite, category: category) else { return }
+        let claimed = throttle.claim(entity: entity, time: time, isWrite: isWrite, category: category) { () -> (String, String)? in
+            // make sure we should be tracking this app to avoid race condition bugs
+            // do this after the throttle check for better performance because handleEvent may
+            // be called frequently
+            guard MonitoringManager.isAppMonitored(app) else { return nil }
 
-        // make sure we should be tracking this app to avoid race condition bugs
-        // do this after shouldSendHeartbeat for better performance because handleEvent may
-        // be called frequently
-        guard MonitoringManager.isAppMonitored(app) else { return }
+            guard
+                let appName = AppInfo.getAppNameForHeartbeat(app),
+                let appVersion = watcher.getAppVersion(app)
+            else { return nil }
 
-        guard
-            let appName = AppInfo.getAppNameForHeartbeat(app),
-            let appVersion = watcher.getAppVersion(app)
-        else { return }
+            return (appName, appVersion)
+        }
+        guard let (appName, appVersion) = claimed else { return }
 
         let cli = NSString.path(
             withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"]
@@ -145,10 +135,6 @@ class WakaTime: HeartbeatEventHandler {
         }
 
         Logging.default.log("Sending heartbeat with: \(args)")
-
-        lastEntity = entity
-        lastTime = time
-        lastCategory = category
 
         process.arguments = args
         process.standardOutput = FileHandle.nullDevice
