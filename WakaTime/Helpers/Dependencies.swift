@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 
 // swiftlint:disable force_unwrapping
-// swiftlint:disable force_try
 class Dependencies {
     public static var twelveHours = 43200
 
@@ -120,26 +119,91 @@ class Dependencies {
         return nil
     }
 
-    private static func installedCLIVersionOutput() -> String? {
-        let cli = NSString.path(
-            withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"]
-        )
-        guard FileManager.default.fileExists(atPath: cli) else { return nil }
+    // ~/.wakatime/wakatime-cli: the link the installer points at the current binary, and what heartbeats and
+    // Today run. The installer only ever replaces what it points to in one step (WAKA-35).
+    static var cliPath: String {
+        NSString.path(withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"])
+    }
 
+    private static func installedCLIVersionOutput() -> String? {
+        guard FileManager.default.fileExists(atPath: cliPath) else { return nil }
+
+        return cliVersionOutput(at: cliPath)
+    }
+
+    // What `<path> --version` prints, nil when it cannot be run.
+    static func cliVersionOutput(at path: String) -> String? {
         let outputPipe = Pipe()
         let process = Process()
-        process.launchPath = cli
+        process.launchPath = path
         process.arguments = ["--version"]
         process.standardOutput = outputPipe
         process.standardError = FileHandle.nullDevice
         do {
-            try process.run()
+            try process.execute()
         } catch {
             // Error running CLI process
             return nil
         }
         let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
         return String(decoding: outputData, as: UTF8.self)
+    }
+
+    enum CLIInstallError: Error {
+        case extractionFailed(status: Int32)
+        case missingBinary(String)
+        case wrongVersion(String?)
+        case replaceFailed(path: String, errno: Int32)
+    }
+
+    // Installs the CLI from a verified release zip without ever removing the working one first: the archive is
+    // unpacked into a staging folder next to the CLI, the binary is run to check its version, and only then is
+    // it renamed over wakatime-cli-darwin-<arch> and the wakatime-cli link pointed at it. rename(2) replaces a
+    // path in one step, so anything running the CLI meanwhile finds the old binary or the new one, never a
+    // missing or half-written file. Any failure leaves the previous install as it was (WAKA-35).
+    static func installCLI(fromZip zip: URL, into dir: URL, architecture: String, expectedVersion: String = pinnedCLIVersion) throws {
+        let fileManager = FileManager.default
+        let staging = dir.appendingPathComponent(".wakatime-cli-staging-\(UUID().uuidString)")
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? fileManager.removeItem(at: staging) }
+
+        let unzip = Process()
+        unzip.launchPath = "/usr/bin/unzip"
+        unzip.arguments = ["-q", zip.path, "-d", staging.path]
+        unzip.standardOutput = FileHandle.nullDevice
+        unzip.standardError = FileHandle.nullDevice
+        try unzip.execute()
+        unzip.waitUntilExit()
+        guard unzip.terminationStatus == 0 else { throw CLIInstallError.extractionFailed(status: unzip.terminationStatus) }
+
+        let name = "wakatime-cli-darwin-\(architecture)"
+        let staged = staging.appendingPathComponent(name)
+        guard fileManager.isExecutableFile(atPath: staged.path) else { throw CLIInstallError.missingBinary(name) }
+
+        let version = cliVersionOutput(at: staged.path)?.trim()
+        guard version == "v" + expectedVersion else { throw CLIInstallError.wrongVersion(version) }
+
+        let binary = dir.appendingPathComponent(name)
+        try replace(binary, with: staged)
+
+        let link = dir.appendingPathComponent("wakatime-cli")
+        if (try? fileManager.destinationOfSymbolicLink(atPath: link.path)) != binary.path {
+            let newLink = dir.appendingPathComponent(".wakatime-cli-link-\(UUID().uuidString)")
+            try fileManager.createSymbolicLink(atPath: newLink.path, withDestinationPath: binary.path)
+            do {
+                try replace(link, with: newLink)
+            } catch {
+                try? fileManager.removeItem(at: newLink)
+                throw error
+            }
+        }
+    }
+
+    private static func replace(_ destination: URL, with source: URL) throws {
+        guard rename(source.path, destination.path) == 0 else {
+            throw CLIInstallError.replaceFailed(path: destination.path, errno: errno)
+        }
     }
 
     private static func downloadCLI() {
@@ -158,9 +222,8 @@ class Dependencies {
             return
         }
         let zipFile = NSString.path(withComponents: ConfigFile.resourcesFolder + ["wakatime-cli.zip"])
-        let cli = NSString.path(withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"])
-        let cliReal = NSString.path(withComponents: ConfigFile.resourcesFolder + ["wakatime-cli-darwin-\(architecture())"])
 
+        // Earlier versions downloaded to wakatime-cli.zip; remove any copy one left behind.
         if FileManager.default.fileExists(atPath: zipFile) {
             do {
                 try FileManager.default.removeItem(atPath: zipFile)
@@ -170,46 +233,21 @@ class Dependencies {
             }
         }
 
-        URLSession.shared.downloadTask(with: URLRequest(url: url)) { fileUrl, _, _ in
-            guard let fileUrl else { return }
+        URLSession.shared.downloadTask(with: URLRequest(url: url)) { fileUrl, _, error in
+            guard let fileUrl else {
+                Logging.default.log("wakatime-cli download failed: \(error?.localizedDescription ?? "no file")")
+                return
+            }
             guard fileMatches(fileUrl, sha256: checksum) else {
                 Logging.default.log("wakatime-cli download does not match the pinned v\(pinnedCLIVersion) checksum; not installing it")
                 return
             }
 
             do {
-                // download wakatime-cli.zip
-                try FileManager.default.moveItem(at: fileUrl, to: URL(fileURLWithPath: zipFile))
-
-                if FileManager.default.fileExists(atPath: cliReal) {
-                    do {
-                        try FileManager.default.removeItem(atPath: cliReal)
-                    } catch {
-                        Logging.default.log(error.localizedDescription)
-                        return
-                    }
-                }
-
-                // unzip wakatime-cli.zip
-                let process = Process()
-                process.launchPath = "/usr/bin/unzip"
-                process.arguments = [zipFile, "-d", dir]
-                process.standardOutput = FileHandle.nullDevice
-                process.standardError = FileHandle.nullDevice
-                process.launch()
-                process.waitUntilExit()
-
-                // cleanup wakatime-cli.zip
-                try! FileManager.default.removeItem(atPath: zipFile)
-
-                // create ~/.wakatime/wakatime-cli symlink
-                do {
-                    try FileManager.default.removeItem(atPath: cli)
-                } catch { }
-                try! FileManager.default.createSymbolicLink(atPath: cli, withDestinationPath: cliReal)
-
+                try installCLI(fromZip: fileUrl, into: URL(fileURLWithPath: dir), architecture: arch)
+                Logging.default.log("Installed wakatime-cli v\(pinnedCLIVersion)")
             } catch {
-                Logging.default.log(error.localizedDescription)
+                Logging.default.log("wakatime-cli v\(pinnedCLIVersion) not installed, keeping the current one: \(error)")
             }
         }.resume()
     }
@@ -232,4 +270,3 @@ class Dependencies {
     }
 }
 // swiftlint:enable force_unwrapping
-// swiftlint:enable force_try

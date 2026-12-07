@@ -110,9 +110,7 @@ class WakaTime: HeartbeatEventHandler {
         }
         guard let (appName, appVersion) = claimed else { return }
 
-        let cli = NSString.path(
-            withComponents: ConfigFile.resourcesFolder + ["wakatime-cli"]
-        )
+        let cli = Dependencies.cliPath
         let process = Process()
         process.launchPath = cli
         var args = [
