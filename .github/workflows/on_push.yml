@@ -28,5 +28,15 @@ jobs:
         name: Run tests
         run: xcodebuild -scheme WakaTime -configuration Debug -destination 'platform=macOS' test
       -
+        # Only the Thread Sanitizer catches races on state shared across threads; the plain test run above only
+        # checks the values. These classes drive the watcher state, throttle and sessions from several threads (WAKA-95).
+        name: Run concurrency tests under Thread Sanitizer
+        run: >-
+          xcodebuild -scheme WakaTime -configuration Debug -destination 'platform=macOS' -enableThreadSanitizer YES
+          -only-testing:WakaTimeTests/WatcherStateTests
+          -only-testing:WakaTimeTests/HeartbeatThrottleTests
+          -only-testing:WakaTimeTests/ForegroundSessionTests
+          test
+      -
         name: Build app to run linters
         run: xcodebuild -scheme WakaTime -configuration Debug -destination 'generic/platform=macOS' ONLY_ACTIVE_ARCH=NO ARCHS='arm64 x86_64' build
