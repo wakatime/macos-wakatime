@@ -187,8 +187,10 @@ class Watcher: NSObject {
                 return
             }
 
+            // Only reads the permission to update the menu: the system prompt is shown at launch and from the menu
+            // item, and a failed setup here (retries included) must not reopen it every minute (WAKA-88).
             if a11yRecheck.shouldCheck() {
-                self.statusBarDelegate?.a11yStatusChanged(Accessibility.requestA11yPermission())
+                self.statusBarDelegate?.a11yStatusChanged(Accessibility.hasA11yPermission())
             }
         }
     }

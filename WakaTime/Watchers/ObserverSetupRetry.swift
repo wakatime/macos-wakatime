@@ -43,7 +43,8 @@ struct ObserverSetupRetry {
     }
 }
 
-// Asks for the Accessibility permission again at most once a minute after a failed observer setup (WAKA-88).
+// Rechecks the Accessibility permission, without prompting, at most once a minute after a failed observer setup
+// (WAKA-88).
 struct A11yPermissionRecheck {
     private(set) var lastChecked: Date
     let interval: TimeInterval = 60
