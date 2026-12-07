@@ -153,7 +153,7 @@ class Watcher: NSObject {
 
                         let capture = MonitoringManager.capture(app)
 
-                        if let heartbeat = self?.replay.heartbeat(for: capture, bundleId: bundleId) {
+                        if let heartbeat = self?.replay.heartbeat(for: capture, bundleId: bundleId, session: session.id) {
                             self?.heartbeatEventHandler?.handleHeartbeatEvent(
                                 app: app,
                                 entity: heartbeat.entity,
@@ -338,19 +338,43 @@ private func observerCallback(
 // Decides what to send for each capture, per app. A failed Accessibility read repeats the app's last heartbeat,
 // since such failures are usually momentary. A filtered browser site sends nothing and forgets the last
 // heartbeat, so a later failed read cannot replay the previous site while the excluded one is open (WAKA-33).
+// Replay is bounded: only within the foreground session that captured the heartbeat, since the user may have
+// navigated while the app was in the background, and only for replayWindow after that capture, the throttle's
+// two minutes, so sustained failures stop reporting a page the user may have left long ago (WAKA-91).
 struct HeartbeatReplay {
-    private var lastCaptured = [String: HeartbeatData]()
+    static let replayWindow: TimeInterval = 120
 
-    mutating func heartbeat(for capture: HeartbeatCapture, bundleId: String) -> HeartbeatData? {
+    private struct Captured {
+        let heartbeat: HeartbeatData
+        let time: Date
+        let session: Int
+    }
+
+    private let now: () -> Date
+    private var lastCaptured = [String: Captured]()
+
+    init(now: @escaping () -> Date = Date.init) {
+        self.now = now
+    }
+
+    mutating func heartbeat(for capture: HeartbeatCapture, bundleId: String, session: Int) -> HeartbeatData? {
         switch capture {
             case .captured(let heartbeat):
-                lastCaptured[bundleId] = heartbeat
+                lastCaptured[bundleId] = Captured(heartbeat: heartbeat, time: now(), session: session)
                 return heartbeat
             case .filtered:
                 lastCaptured[bundleId] = nil
                 return nil
             case .unavailable:
-                return lastCaptured[bundleId]
+                guard
+                    let last = lastCaptured[bundleId],
+                    last.session == session,
+                    now().timeIntervalSince(last.time) <= Self.replayWindow
+                else {
+                    lastCaptured[bundleId] = nil
+                    return nil
+                }
+                return last.heartbeat
         }
     }
 }
