@@ -203,7 +203,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, StatusBarDelegate, UNUserNot
             Task {
                 if let browser = await Dependencies.recentBrowserExtension() {
                     lastBrowserWarningTime = time
-                    delegate.toastNotification("Warning: WakaTime \(browser) extension detected. " +
+                    toastNotification("Warning: WakaTime \(browser) extension detected. " +
                         "It’s recommended to only track browsing activity with the \(browser) " +
                         "extension or Mac Desktop app, but not both.")
                 }
