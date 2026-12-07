@@ -11,8 +11,6 @@ disabled_rules:
   - trailing_comma
   - type_body_length
   - vertical_parameter_alignment
-  # 36 false positives. Will disable weak_delegate rule for now
-  - weak_delegate
 
 opt_in_rules:
   - array_init

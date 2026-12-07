@@ -8,7 +8,8 @@ class Watcher: NSObject {
 
     var eventSourceObserver: EventSourceObserver?
     var heartbeatEventHandler: HeartbeatEventHandler?
-    var statusBarDelegate: StatusBarDelegate?
+    // Weak: the delegate (AppDelegate) owns WakaTime, which owns this watcher (WAKA-97).
+    weak var statusBarDelegate: StatusBarDelegate?
     // Starts now because the app asks for the permission at launch.
     var a11yRecheck = A11yPermissionRecheck(lastChecked: Date())
     let sessions = ForegroundSessions()

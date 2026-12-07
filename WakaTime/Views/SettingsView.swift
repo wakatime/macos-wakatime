@@ -1,7 +1,8 @@
 import AppKit
 
 class SettingsView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
-    var delegate: StatusBarDelegate?
+    // Weak: the delegate (AppDelegate) owns the settings window, which owns this view (WAKA-97).
+    weak var delegate: StatusBarDelegate?
 
     // MARK: API Key
 
