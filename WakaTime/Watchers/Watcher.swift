@@ -19,7 +19,7 @@ class Watcher: NSObject {
     private var observingActivityTextElement: AXUIElement?
     private var fileMonitor: FileMonitor?
     private var selectedText: String?
-    private var lastValidHeartbeatForApp = [String: HeartbeatData]()
+    private lazy var heartbeatPoller = HeartbeatPoller(queue: callbackQueue)
 
     override init() {
         super.init()
@@ -50,6 +50,7 @@ class Watcher: NSObject {
 
     private func handleAppChanged(_ app: NSRunningApplication) {
         if app != activeApp {
+            heartbeatPoller.cancel()
             // swiftlint:disable line_length
             Logging.default.log("App changed from \(activeApp?.localizedName ?? "nil") to \(app.localizedName ?? "nil") (\(app.bundleIdentifier ?? "nil"))")
             eventSourceObserver?.stop()
@@ -117,32 +118,20 @@ class Watcher: NSObject {
                 }
                 observeActivityText(activeWindow: activeWindow)
             } else {
+                guard !MonitoringManager.isAppXcode(app), let bundleId = app.bundleIdentifier else { return }
+
+                let read = { MonitoringManager.heartbeatData(app) }
                 eventSourceObserver?.start { [weak self] in
-                    self?.callbackQueue.async {
-                        guard
-                            let app = self?.activeApp, !MonitoringManager.isAppXcode(app),
-                            let bundleId = app.bundleIdentifier
-                        else { return }
-
-                        var heartbeat = MonitoringManager.heartbeatData(app)
-
-                        if let heartbeat {
-                            self?.lastValidHeartbeatForApp[bundleId] = heartbeat
-                        } else {
-                            heartbeat = self?.lastValidHeartbeatForApp[bundleId]
-                        }
-
-                        if let heartbeat {
-                            self?.heartbeatEventHandler?.handleHeartbeatEvent(
-                                app: app,
-                                entity: heartbeat.entity,
-                                entityType: heartbeat.entityType,
-                                project: heartbeat.project,
-                                language: heartbeat.language,
-                                category: heartbeat.category,
-                                isWrite: false
-                            )
-                        }
+                    self?.heartbeatPoller.poll(bundleId: bundleId, read: read) { [weak self] heartbeat in
+                        self?.heartbeatEventHandler?.handleHeartbeatEvent(
+                            app: app,
+                            entity: heartbeat.entity,
+                            entityType: heartbeat.entityType,
+                            project: heartbeat.project,
+                            language: heartbeat.language,
+                            category: heartbeat.category,
+                            isWrite: false
+                        )
                     }
                 }
             }
