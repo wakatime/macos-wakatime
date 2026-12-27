@@ -4,7 +4,6 @@ import AppKit
 
 class Watcher: NSObject {
     private let callbackQueue = DispatchQueue(label: "com.WakaTime.Watcher.callbackQueue", qos: .utility)
-    private let monitorQueue = DispatchQueue(label: "com.WakaTime.Watcher.monitorQueue", qos: .utility)
 
     var appVersions: [String: String] = [:]
     var eventSourceObserver: EventSourceObserver?
@@ -112,10 +111,10 @@ class Watcher: NSObject {
             self.statusBarDelegate?.a11yStatusChanged(true)
 
             if MonitoringManager.isAppXcode(app), let activeWindow = axApp.activeWindow {
+                observeActivityText(activeWindow: activeWindow)
                 if let currentPath = activeWindow.currentPath {
                     self.documentPath = currentPath
                 }
-                observeActivityText(activeWindow: activeWindow)
             } else {
                 eventSourceObserver?.start { [weak self] in
                     self?.callbackQueue.async {
@@ -163,6 +162,12 @@ class Watcher: NSObject {
     }
 
     private func unwatch(app: NSRunningApplication) {
+        if MonitoringManager.isAppXcode(app) {
+            documentPath = nil
+            observingActivityTextElement = nil
+            isBuilding = false
+        }
+
         if let observer {
             observer.removeFromRunLoop()
             guard let observingElement else { fatalError("observingElement should not be nil here") }
@@ -215,13 +220,14 @@ class Watcher: NSObject {
     var documentPath: URL? {
         didSet {
             if documentPath != oldValue {
+                fileMonitor = nil
                 guard let newPath = documentPath else { return }
 
                 Logging.default.log("Document changed: \(newPath)")
 
                 handleNotificationEvent(path: newPath, isWrite: false)
-                fileMonitor = nil
-                fileMonitor = FileMonitor(filePath: newPath, queue: monitorQueue)
+                // Serialize file notifications with app and document changes.
+                fileMonitor = FileMonitor(filePath: newPath, queue: .main)
                 fileMonitor?.fileChangedEventHandler = { [weak self] in
                     self?.handleNotificationEvent(path: newPath, isWrite: true)
                 }
@@ -230,16 +236,17 @@ class Watcher: NSObject {
     }
 
     public func handleNotificationEvent(path: URL, isWrite: Bool) {
-        callbackQueue.async {
-            guard let app = self.activeApp else { return }
+        guard let app = activeApp, MonitoringManager.isAppXcode(app) else { return }
 
+        let category: Category = isBuilding ? .building : .coding
+        callbackQueue.async {
             self.heartbeatEventHandler?.handleHeartbeatEvent(
                 app: app,
                 entity: path.path,
                 entityType: .file,
                 project: nil,
                 language: nil,
-                category: self.isBuilding ? Category.building : Category.coding,
+                category: category,
                 isWrite: isWrite
             )
         }
