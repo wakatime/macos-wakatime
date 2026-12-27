@@ -51,7 +51,22 @@ class MonitoringManager {
         let entity: String
         let entityType: EntityType
         let project: String?
-        if app.monitoredApp == .zed {
+        var browserUrl: String?
+        if isAppBrowser(app) {
+            guard let url = currentBrowserUrl(for: app, activeWindow), FilterManager.filterBrowsedSites(url) else { return nil }
+
+            browserUrl = url
+            if PropertiesManager.domainPreference == .domain {
+                guard let domain = domainFromUrl(url) else { return nil }
+
+                entity = domain
+                entityType = .domain
+            } else {
+                entity = url
+                entityType = .url
+            }
+            project = Self.project(from: url)
+        } else if app.monitoredApp == .zed {
             let title = zedTitle(for: app, activeWindow)
             guard let titleEntity = title.entity else { return nil }
 
@@ -69,7 +84,7 @@ class MonitoringManager {
             project = Self.project(for: app, activeWindow)
         }
 
-        var language = language(for: app, activeWindow)
+        var language = language(for: app, activeWindow, browserUrl: browserUrl)
         if project != nil && language == nil {
             language = "<<LAST_LANGUAGE>>"
         }
@@ -79,7 +94,7 @@ class MonitoringManager {
             entityType: entityType,
             project: project,
             language: language,
-            category: category(for: app, activeWindow)
+            category: browserUrl.map { category(from: $0) } ?? category(for: app)
         )
         return heartbeat
     }
@@ -140,17 +155,6 @@ class MonitoringManager {
     static var monitoringKey = "wakatime_monitored_apps"
 
     static func entity(for app: NSRunningApplication, _ element: AXUIElement) -> (String?, EntityType)? {
-        if MonitoringManager.isAppBrowser(app) {
-            guard
-                let url = currentBrowserUrl(for: app, element),
-                FilterManager.filterBrowsedSites(url)
-            else { return nil }
-
-            guard PropertiesManager.domainPreference == .domain else { return (url, .url) }
-
-            return (domainFromUrl(url), .domain)
-        }
-
         guard let monitoredApp = app.monitoredApp else { return (title(for: app, element), .app) }
 
         switch monitoredApp {
@@ -293,13 +297,8 @@ class MonitoringManager {
         }
     }
 
-    static func category(for app: NSRunningApplication, _ element: AXUIElement) -> Category {
+    static func category(for app: NSRunningApplication) -> Category {
         guard let monitoredApp = app.monitoredApp else { return .coding }
-
-        if isAppBrowser(app) {
-            guard let url = currentBrowserUrl(for: app, element) else { return .browsing }
-            return category(from: url)
-        }
 
         switch monitoredApp {
             case .adobeaftereffect:
@@ -398,10 +397,7 @@ class MonitoringManager {
     }
 
     static func project(for app: NSRunningApplication, _ element: AXUIElement) -> String? {
-        guard let monitoredApp = app.monitoredApp else {
-            guard let url = currentBrowserUrl(for: app, element) else { return nil }
-            return project(from: url)
-        }
+        guard let monitoredApp = app.monitoredApp else { return nil }
 
         // TODO: detect repo from GitHub Desktop Client if possible
         switch monitoredApp {
@@ -409,9 +405,10 @@ class MonitoringManager {
                 return extractSuffix(element.rawTitle, separator: " - ", offset: 1)
             case .zed:
                 return zedTitle(for: app, element).project
-            default:
+            case .linear:
                 guard let url = currentBrowserUrl(for: app, element) else { return nil }
                 return project(from: url)
+            default: return nil
         }
     }
 
@@ -458,7 +455,7 @@ class MonitoringManager {
         return nil
     }
 
-    static func language(for app: NSRunningApplication, _ element: AXUIElement) -> String? {
+    static func language(for app: NSRunningApplication, _ element: AXUIElement, browserUrl: String?) -> String? {
         guard let monitoredApp = app.monitoredApp else { return nil }
 
         switch monitoredApp {
@@ -466,7 +463,7 @@ class MonitoringManager {
                 return "Image (svg)"
             case .chrome, .chromebeta, .chromecanary:
                 do {
-                    guard let url = currentBrowserUrl(for: app, element) else { return nil }
+                    guard let url = browserUrl else { return nil }
 
                     let regex = try NSRegularExpression(pattern: "github.com/[^/]+/[^/]+/?$")
                     let nsrange = NSRange(url.startIndex..<url.endIndex, in: url)
@@ -507,33 +504,17 @@ class MonitoringManager {
     static func currentBrowserUrl(for app: NSRunningApplication, _ element: AXUIElement) -> String? {
         guard let monitoredApp = app.monitoredApp else { return nil }
 
-        var address: String?
         switch monitoredApp {
-            case .arcbrowser:
-                let addressField = element.findAddressField()
-                address = addressField?.value
-            case .brave:
-                let addressField = element.findAddressField()
-                address = addressField?.value
-            case .chrome, .chromebeta, .chromecanary:
-                let addressField = element.findAddressField()
-                address = addressField?.value
-            case .firefox:
-                let addressField = element.findAddressField()
-                address = addressField?.value
+            case .arcbrowser, .brave, .chrome, .chromebeta, .chromecanary, .firefox:
+                return element.browserAddress()
             case .linear:
                 let projectLabel = element.firstDescendantWhere { $0.value == "Project" }
                 let projectButton = projectLabel?.nextSibling?.firstDescendantWhere { $0.role == kAXButtonRole }
                 return projectButton?.rawTitle
-            case .safari:
-                let addressField = element.elementById(identifier: "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD")
-                address = addressField?.value
-            case .safaripreview:
-                let addressField = element.elementById(identifier: "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD")
-                address = addressField?.value
+            case .safari, .safaripreview:
+                return element.browserAddress(identifier: "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD")
             default: return nil
         }
-        return address
     }
 
     static func extractPrefix(_ str: String?, separator: String? = nil, minCount: Int? = nil, fullTitle: Bool = false) -> String? {
