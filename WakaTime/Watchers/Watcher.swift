@@ -155,9 +155,11 @@ class Watcher: NSObject {
 
             // TODO: App could be still launching, retry setting AXObserver in 20 seconds for this app
 
-            if lastCheckedA11y.timeIntervalSinceNow > 60 {
-                lastCheckedA11y = Date()
-                self.statusBarDelegate?.a11yStatusChanged(Accessibility.requestA11yPermission())
+            let now = Date()
+            if now.timeIntervalSince(lastCheckedA11y) >= 60 {
+                lastCheckedA11y = now
+                // An observer can fail while an app launches. Refresh the menu without prompting again.
+                statusBarDelegate?.a11yStatusChanged(AXIsProcessTrusted())
             }
         }
     }
