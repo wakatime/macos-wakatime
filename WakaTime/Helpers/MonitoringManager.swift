@@ -11,10 +11,10 @@ class MonitoringManager {
         allMonitoredApps.contains(bundleId)
     }
 
-    static func isAppMonitored(_ app: NSRunningApplication) -> Bool {
+    static func canMonitor(_ app: NSRunningApplication) -> Bool {
         guard let bundleId = app.bundleIdentifier else { return false }
 
-        return isAppMonitored(for: bundleId)
+        return isAppMonitored(for: bundleId) && Accessibility.canAccess(bundleId)
     }
 
     static func isAppElectron(for bundleId: String) -> Bool {

@@ -57,7 +57,7 @@ class Watcher: NSObject {
             if let oldApp = activeApp { unwatch(app: oldApp) }
             activeApp = app
             self.statusBarDelegate?.fetchToday()
-            if let bundleId = app.bundleIdentifier, MonitoringManager.isAppMonitored(for: bundleId) {
+            if MonitoringManager.canMonitor(app) {
                 watch(app: app)
             }
         }
@@ -230,16 +230,17 @@ class Watcher: NSObject {
     }
 
     public func handleNotificationEvent(path: URL, isWrite: Bool) {
-        callbackQueue.async {
-            guard let app = self.activeApp else { return }
+        guard let app = activeApp, MonitoringManager.isAppXcode(app) else { return }
 
+        let category: Category = isBuilding ? .building : .coding
+        callbackQueue.async {
             self.heartbeatEventHandler?.handleHeartbeatEvent(
                 app: app,
                 entity: path.path,
                 entityType: .file,
                 project: nil,
                 language: nil,
-                category: self.isBuilding ? Category.building : Category.coding,
+                category: category,
                 isWrite: isWrite
             )
         }

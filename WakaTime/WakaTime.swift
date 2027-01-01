@@ -91,10 +91,8 @@ class WakaTime: HeartbeatEventHandler {
         let category = category ?? Category.coding
         guard shouldSendHeartbeat(entity: entity, time: time, isWrite: isWrite, category: category) else { return }
 
-        // make sure we should be tracking this app to avoid race condition bugs
-        // do this after shouldSendHeartbeat for better performance because handleEvent may
-        // be called frequently
-        guard MonitoringManager.isAppMonitored(app) else { return }
+        // Recheck after throttling. Access can change while a heartbeat is queued or cached.
+        guard MonitoringManager.canMonitor(app) else { return }
 
         guard
             let appName = AppInfo.getAppNameForHeartbeat(app),
