@@ -271,24 +271,8 @@ extension AXUIElement {
         return search(element: rootElement, pattern: pattern)
     }
 
-    // Finds the first text area element whose value looks like a URL. Note that Chrome
-    // cuts off the URL scheme, so this only scans for a domain with an optional path.
-    func findAddressField() -> AXUIElement? {
-        firstDescendantWhere { descendant in
-            if descendant.role == kAXTextFieldRole, let value = descendant.value {
-                let pattern = "(([^:\\/\\s]+)\\.([^:\\/\\s\\.]+))(\\/\\w+)*(\\/([\\w\\-\\.]+[^#?\\s]+))?(.*)?(#[\\w\\-]+)?$"
-                do {
-                    let regex = try NSRegularExpression(pattern: pattern)
-                    let range = NSRange(value.startIndex..<value.endIndex, in: value)
-                    let matches = regex.numberOfMatches(in: value, options: [], range: range)
-                    return matches > 0
-                } catch {
-                    // print("Regex error: \(error.localizedDescription)")
-                    return false
-                }
-            }
-            return  false
-        }
+    func browserAddress(identifier: String? = nil) -> String? {
+        BrowserAddressFinder.find(in: self, identifier: identifier) { $0.getValue(for: $1) }
     }
 
     func elementAtPosition(x: Float, y: Float) -> AXUIElement? {
