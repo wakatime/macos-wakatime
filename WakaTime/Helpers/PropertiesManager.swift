@@ -181,11 +181,4 @@ class PropertiesManager {
             UserDefaults.standard.synchronize()
         }
     }
-
-    static var currentFilterList: String {
-        switch Self.filterType {
-            case .denylist: return Self.denylist
-            case .allowlist: return Self.allowlist
-        }
-    }
 }

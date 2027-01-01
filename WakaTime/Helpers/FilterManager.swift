@@ -1,42 +1,38 @@
-import Cocoa
+import Foundation
 
 class FilterManager {
+    private static let lock = NSLock()
+    private static var cachedList = ""
+    private static var cachedPatterns = [NSRegularExpression]()
+
     static func filterBrowsedSites(_ url: String) -> Bool {
-        let patterns = Self.parseList(PropertiesManager.currentFilterList)
-        if patterns.isEmpty { return true }
+        let type = PropertiesManager.filterType
+        let list = type == .allowlist ? PropertiesManager.allowlist : PropertiesManager.denylist
+        return filterBrowsedSites(url, type: type, list: list)
+    }
 
-        // Create scheme-prefixed address versions to allow regular expressions
-        // that incorporate a scheme to match
-        let httpUrl = "http://" + url
-        let httpsUrl = "https://" + url
-
-        switch PropertiesManager.filterType {
-            case .denylist:
-                for pattern in patterns {
-                    if url.matchesRegex(pattern) || httpUrl.matchesRegex(pattern) || httpsUrl.matchesRegex(pattern) {
-                        // Address matches a pattern on the denylist. Filter the site out.
-                        return false
-                    }
-                }
-            case .allowlist:
-                let addressMatchesAllowlist = patterns.contains { pattern in
-                    url.matchesRegex(pattern) || httpUrl.matchesRegex(pattern) || httpsUrl.matchesRegex(pattern)
-                }
-                // If none of the patterns on the allowlist match the given address, filter the site out
-                if !addressMatchesAllowlist {
-                    return false
-                }
+    static func filterBrowsedSites(_ url: String, type: PropertiesManager.FilterType, list: String) -> Bool {
+        // Some browsers omit the scheme even when a filter includes it.
+        let addresses = [url, "http://" + url, "https://" + url]
+        let matched = patterns(for: list).contains { pattern in
+            addresses.contains { address in
+                pattern.firstMatch(in: address, range: NSRange(address.startIndex..., in: address)) != nil
+            }
         }
-
-        // The given address passed all filters and will be included
-        return true
+        return type == .allowlist ? matched : !matched
     }
 
-    private static func parseList(_ listString: String) -> [String] {
-        Self.sanitizeList(listString.components(separatedBy: "\n"))
-    }
+    private static func patterns(for list: String) -> [NSRegularExpression] {
+        lock.lock()
+        defer { lock.unlock() }
 
-    private static func sanitizeList(_ urls: [String]) -> [String] {
-        urls.map { $0.trimmingCharacters(in: CharacterSet.whitespaces) }
+        // Retain only the active rules. Never cache a URL or a filter decision.
+        if !cachedList.utf8.elementsEqual(list.utf8) {
+            cachedPatterns = list.components(separatedBy: "\n").compactMap {
+                try? NSRegularExpression(pattern: $0.trimmingCharacters(in: .whitespaces))
+            }
+            cachedList = list
+        }
+        return cachedPatterns
     }
 }
